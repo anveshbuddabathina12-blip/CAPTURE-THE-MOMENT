@@ -1,0 +1,253 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { Footer } from './components/Footer';
+import { Header } from './components/Header';
+import { api } from './lib/api';
+import { ArchitectureView } from './views/ArchitectureView';
+import { AuthView } from './views/AuthView';
+import { BookingView } from './views/BookingView';
+import { ConfirmationView } from './views/ConfirmationView';
+import { DashboardView } from './views/DashboardView';
+import { HomeView } from './views/HomeView';
+import { PackagesView } from './views/PackagesView';
+import type {
+  AppRoute,
+  ArchitectureSummary,
+  BookingRecord,
+  DashboardTab,
+  PhotoItem,
+  PhotographyPackage,
+  PublicUser,
+} from './types';
+
+export default function App() {
+  const [route, setRoute] = useState<AppRoute>('home');
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>('overview');
+  const [packages, setPackages] = useState<PhotographyPackage[]>([]);
+  const [selectedPackageId, setSelectedPackageId] = useState<string>('wedding-signature');
+
+  // Auth session stored strictly in React memory (never localStorage/sessionStorage)
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [authContextMessage, setAuthContextMessage] = useState<string>('');
+  const [postAuthRoute, setPostAuthRoute] = useState<AppRoute>('dashboard');
+
+  const [bookings, setBookings] = useState<BookingRecord[]>([]);
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [architecture, setArchitecture] = useState<ArchitectureSummary | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+
+  useEffect(() => {
+    api
+      .getPackages()
+      .then((res) => {
+        setPackages(res.packages);
+        if (res.packages[0]?.id) {
+          setSelectedPackageId((prev) => prev || res.packages[0].id);
+        }
+      })
+      .catch(() => {
+        setPackages([]);
+      });
+  }, []);
+
+  const loadWorkspace = useCallback(async (activeToken: string) => {
+    setWorkspaceLoading(true);
+    try {
+      const [bkgRes, phoRes, archRes] = await Promise.all([
+        api.listBookings(activeToken),
+        api.listPhotos(activeToken),
+        api.getArchitecture(activeToken),
+      ]);
+      setBookings(bkgRes.bookings);
+      setPhotos(phoRes.photos);
+      setArchitecture(archRes);
+    } catch {
+      // Errors surfaced inline within dashboard actions
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, []);
+
+  const navigate = (nextRoute: AppRoute) => {
+    setAuthContextMessage('');
+    if (nextRoute === 'dashboard' && !user) {
+      setPostAuthRoute('dashboard');
+      setAuthContextMessage('Sign in or register to view your bookings and private photo gallery.');
+      setRoute('auth');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setRoute(nextRoute);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectPackageForBooking = (packageId: string) => {
+    setSelectedPackageId(packageId);
+    navigate('book');
+  };
+
+  const handleAuthenticated = async (nextUser: PublicUser, nextToken: string) => {
+    setUser(nextUser);
+    setToken(nextToken);
+    setAuthContextMessage('');
+    await loadWorkspace(nextToken);
+    setRoute(postAuthRoute);
+    setPostAuthRoute('dashboard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSignOut = async () => {
+    await api.logout(token);
+    setUser(null);
+    setToken(null);
+    setBookings([]);
+    setPhotos([]);
+    setArchitecture(null);
+    setConfirmedBooking(null);
+    setRoute('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBooked = (booking: BookingRecord) => {
+    setBookings((prev) => [booking, ...prev]);
+    setConfirmedBooking(booking);
+    setRoute('confirmation');
+    if (token) {
+      api.getArchitecture(token).then(setArchitecture).catch(() => {});
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handlePhotosAdded = (newPhotos: PhotoItem[]) => {
+    setPhotos((prev) => [...newPhotos, ...prev]);
+    if (token) {
+      api.getArchitecture(token).then(setArchitecture).catch(() => {});
+    }
+  };
+
+  const handlePhotoUpdated = (
+    photoId: string,
+    urls: { signedUrl: string; downloadUrl: string; expiresAt: string }
+  ) => {
+    setPhotos((prev) =>
+      prev.map((p) => (p.id === photoId ? { ...p, ...urls } : p))
+    );
+  };
+
+  const handlePhotoDeleted = (photoId: string) => {
+    setPhotos((prev) => prev.filter((p) => p.id !== photoId));
+    if (token) {
+      api.getArchitecture(token).then(setArchitecture).catch(() => {});
+    }
+  };
+
+  const handleBookingUpdated = (updated: BookingRecord) => {
+    setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+  };
+
+  const handleBookingDeleted = (bookingId: string) => {
+    setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    if (token) {
+      api.getArchitecture(token).then(setArchitecture).catch(() => {});
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white text-[#0D0D0F]">
+      <Header currentRoute={route} user={user} onNavigate={navigate} />
+
+      <main className="flex-1">
+        {route === 'home' && (
+          <HomeView
+            packages={packages}
+            onNavigate={navigate}
+            onSelectPackageForBooking={handleSelectPackageForBooking}
+          />
+        )}
+
+        {route === 'packages' && (
+          <PackagesView
+            packages={packages}
+            onSelectPackage={handleSelectPackageForBooking}
+          />
+        )}
+
+        {route === 'book' && (
+          <BookingView
+            packages={packages}
+            initialPackageId={selectedPackageId}
+            user={user}
+            token={token}
+            onRequireAuth={(msg) => {
+              setPostAuthRoute('book');
+              setAuthContextMessage(msg);
+              setRoute('auth');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBooked={handleBooked}
+          />
+        )}
+
+        {route === 'confirmation' && confirmedBooking && (
+          <ConfirmationView
+            booking={confirmedBooking}
+            onGoToDashboard={(tab) => {
+              setDashboardTab(tab);
+              navigate('dashboard');
+            }}
+            onBookAnother={() => navigate('book')}
+          />
+        )}
+
+        {route === 'auth' && (
+          <AuthView
+            initialMode={authContextMessage.includes('register') ? 'register' : 'login'}
+            contextMessage={authContextMessage}
+            onAuthenticated={handleAuthenticated}
+          />
+        )}
+
+        {route === 'dashboard' && user && token && (
+          <DashboardView
+            user={user}
+            token={token}
+            activeTab={dashboardTab}
+            bookings={bookings}
+            photos={photos}
+            architecture={architecture}
+            loading={workspaceLoading}
+            onChangeTab={setDashboardTab}
+            onSignOut={handleSignOut}
+            onBookNew={() => navigate('book')}
+            onInspectConfirmation={(booking) => {
+              setConfirmedBooking(booking);
+              setRoute('confirmation');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onPhotosAdded={handlePhotosAdded}
+            onPhotoUpdated={handlePhotoUpdated}
+            onPhotoDeleted={handlePhotoDeleted}
+            onBookingUpdated={handleBookingUpdated}
+            onBookingDeleted={handleBookingDeleted}
+          />
+        )}
+
+        {route === 'architecture' && (
+          <ArchitectureView
+            user={user}
+            architecture={architecture}
+            onNavigate={navigate}
+          />
+        )}
+      </main>
+
+      <Footer onNavigate={navigate} />
+    </div>
+  );
+}
