@@ -35,13 +35,13 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#E4E4E7]">
+    <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0D0D0F]/95 backdrop-blur-sm border-b border-[#E4E4E7] dark:border-[#27272A] transition-colors">
       <div className="max-w-[1280px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
         {/* Zone 1: Single text wordmark */}
         <button
           type="button"
           onClick={() => go('home')}
-          className="font-editorial text-2xl font-semibold tracking-tight text-[#0D0D0F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] rounded-sm"
+          className="font-editorial text-2xl font-semibold tracking-tight text-[#0D0D0F] dark:text-[#F4F4F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] rounded-sm"
         >
           Capturing Moments
         </button>
@@ -49,7 +49,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
         {/* Zone 2: 5 concise single-line nav links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B] dark:text-[#A1A1AA]"
         >
           {navItems.map((item) => {
             const active =
@@ -61,12 +61,14 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
                 type="button"
                 onClick={() => go(item.route)}
                 className={`relative py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] rounded-sm ${
-                  active ? 'text-[#0D0D0F]' : 'hover:text-[#0D0D0F]'
+                  active
+                    ? 'text-[#0D0D0F] dark:text-white'
+                    : 'hover:text-[#0D0D0F] dark:hover:text-white'
                 }`}
               >
                 {item.label}
                 {active && (
-                  <span className="absolute left-0 right-0 -bottom-0.5 h-[1.5px] bg-[#0D0D0F]" />
+                  <span className="absolute left-0 right-0 -bottom-0.5 h-[1.5px] bg-[#0D0D0F] dark:bg-white" />
                 )}
               </button>
             );
@@ -78,7 +80,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
           <button
             type="button"
             onClick={() => go(user ? accountRoute : 'auth')}
-            className="px-4 py-2 text-xs font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] focus-visible:ring-offset-2"
+            className="px-4 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0D0D0F]"
           >
             {accountLabel}
           </button>
@@ -90,7 +92,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileOpen}
-          className="md:hidden inline-flex items-center justify-center w-11 h-11 text-[#0D0D0F] rounded-md hover:bg-[#F7F7F8] transition-colors"
+          className="md:hidden inline-flex items-center justify-center w-11 h-11 text-[#0D0D0F] dark:text-[#F4F4F5] rounded-md hover:bg-[#F7F7F8] dark:hover:bg-[#1C1C21] transition-colors"
         >
           {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
@@ -98,24 +100,26 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
 
       {/* Mobile navigation drawer */}
       {mobileOpen && (
-        <div className="md:hidden bg-white border-t border-[#E4E4E7] px-6 py-4 space-y-1">
+        <div className="md:hidden bg-white dark:bg-[#0D0D0F] border-t border-[#E4E4E7] dark:border-[#27272A] px-6 py-4 space-y-1">
           {navItems.map((item) => (
             <button
               key={item.route}
               type="button"
               onClick={() => go(item.route)}
               className={`block w-full text-left py-2.5 text-sm font-medium rounded-md transition-colors ${
-                currentRoute === item.route ? 'text-[#1D4ED8]' : 'text-[#0D0D0F]'
+                currentRoute === item.route
+                  ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
+                  : 'text-[#0D0D0F] dark:text-[#E4E4E7]'
               }`}
             >
               {item.label}
             </button>
           ))}
-          <div className="pt-3 mt-2 border-t border-[#E4E4E7]">
+          <div className="pt-3 mt-2 border-t border-[#E4E4E7] dark:border-[#27272A]">
             <button
               type="button"
               onClick={() => go(user ? accountRoute : 'auth')}
-              className="w-full py-2.5 px-4 text-sm font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] transition-colors"
+              className="w-full py-2.5 px-4 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors"
             >
               {accountLabel}
             </button>

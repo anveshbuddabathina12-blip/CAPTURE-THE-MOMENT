@@ -75,6 +75,7 @@ export const api = {
       eventTitle: string;
       eventDate: string;
       eventTime: string;
+      durationHours?: number;
       location: string;
       guestCount: number;
       notes: string;
@@ -180,6 +181,39 @@ export function formatCurrency(amountUsdOrUsdt: number): string {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(inr);
+}
+
+export function parsePackageHours(duration: string): number {
+  const lower = (duration || '').toLowerCase();
+  const num = parseFloat(lower);
+  if (!Number.isFinite(num) || num <= 0) return 2;
+  if (lower.includes('min')) return Math.round((num / 60) * 2) / 2;
+  return num;
+}
+
+export function formatDurationLabel(hours: number): string {
+  const clean = Math.round(hours * 2) / 2;
+  if (clean === 1) return '1 hr';
+  return Number.isInteger(clean) ? `${clean} hrs` : `${clean} hrs`;
+}
+
+export function computeEndTime(startTime: string, durationHours: number): string {
+  const match = startTime.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return '';
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const meridiem = match[3].toUpperCase();
+  if (meridiem === 'PM' && hour !== 12) hour += 12;
+  if (meridiem === 'AM' && hour === 12) hour = 0;
+
+  const totalMinutes = hour * 60 + minute + Math.round(durationHours * 60);
+  const wrapped = ((totalMinutes % (24 * 60)) + 24 * 60) % (24 * 60);
+  const endHour24 = Math.floor(wrapped / 60);
+  const endMin = wrapped % 60;
+  const endMeridiem = endHour24 >= 12 ? 'PM' : 'AM';
+  const endHour12 = endHour24 % 12 === 0 ? 12 : endHour24 % 12;
+  const daySuffix = totalMinutes >= 24 * 60 ? ' (+1d)' : '';
+  return `${String(endHour12).padStart(2, '0')}:${String(endMin).padStart(2, '0')} ${endMeridiem}${daySuffix}`;
 }
 
 export function formatReadableDate(isoDate: string): string {

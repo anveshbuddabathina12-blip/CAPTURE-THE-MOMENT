@@ -102,16 +102,16 @@ export function MultiPhotoUploader({
   return (
     <form
       onSubmit={handleUpload}
-      className="border border-[#E4E4E7] bg-[#F7F7F8] rounded-xl p-6 space-y-5"
+      className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-6 space-y-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h3 className="text-base font-semibold text-[#0D0D0F]">Upload Multiple Photos</h3>
-          <p className="text-xs text-[#52525B] mt-0.5">
+          <h3 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">Upload Multiple Photos</h3>
+          <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-0.5">
             Images are organized into structured Amazon S3 folders by category, event, and date.
           </p>
         </div>
-        <span className="font-mono text-xs text-[#71717A] tabular-nums">
+        <span className="font-mono text-xs text-[#71717A] dark:text-[#8B8B96] tabular-nums">
           {files.length} / 10 queued
         </span>
       </div>
@@ -119,7 +119,7 @@ export function MultiPhotoUploader({
       {/* Metadata fields */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="space-y-1">
-          <label htmlFor="up-event" className="block text-xs font-medium text-[#52525B]">
+          <label htmlFor="up-event" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
             Event / Album Name
           </label>
           <input
@@ -129,7 +129,7 @@ export function MultiPhotoUploader({
             value={eventTitle}
             onChange={(e) => setEventTitle(e.target.value)}
             placeholder="Autumn Wedding"
-            className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
           />
           <datalist id="booking-events-list">
             {bookings.map((b) => (
@@ -139,14 +139,14 @@ export function MultiPhotoUploader({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="up-category" className="block text-xs font-medium text-[#52525B]">
+          <label htmlFor="up-category" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
             Category
           </label>
           <select
             id="up-category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
           >
             {SERVICE_CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
@@ -157,7 +157,7 @@ export function MultiPhotoUploader({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="up-date" className="block text-xs font-medium text-[#52525B]">
+          <label htmlFor="up-date" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
             Capture Date
           </label>
           <input
@@ -165,13 +165,13 @@ export function MultiPhotoUploader({
             type="date"
             value={captureDate}
             onChange={(e) => setCaptureDate(e.target.value)}
-            className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
           />
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="up-note" className="block text-xs font-medium text-[#52525B]">
-            Camera / Note <span className="font-normal text-[#71717A]">(optional)</span>
+          <label htmlFor="up-note" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+            Camera / Note <span className="font-normal text-[#71717A] dark:text-[#8B8B96]">(optional)</span>
           </label>
           <input
             id="up-note"
@@ -179,7 +179,7 @@ export function MultiPhotoUploader({
             value={cameraNote}
             onChange={(e) => setCameraNote(e.target.value)}
             placeholder="35mm · Golden hour"
-            className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
           />
         </div>
       </div>
@@ -195,7 +195,7 @@ export function MultiPhotoUploader({
         className={`border border-dashed rounded-xl p-6 text-center transition-colors ${
           dragging
             ? 'border-[#1D4ED8] bg-[#1D4ED8]/5'
-            : 'border-[#D4D4D8] bg-white hover:border-[#71717A]'
+            : 'border-[#D4D4D8] dark:border-[#3F3F46] bg-white dark:bg-[#141417] hover:border-[#71717A] dark:hover:border-[#52525B]'
         }`}
       >
         <input
@@ -211,18 +211,18 @@ export function MultiPhotoUploader({
           }}
           className="hidden"
         />
-        <UploadCloud className="w-7 h-7 mx-auto text-[#52525B] mb-2" aria-hidden="true" />
-        <p className="text-sm text-[#0D0D0F] font-medium">
+        <UploadCloud className="w-7 h-7 mx-auto text-[#52525B] dark:text-[#A1A1AA] mb-2" aria-hidden="true" />
+        <p className="text-sm text-[#0D0D0F] dark:text-[#F4F4F5] font-medium">
           Drag and drop photos here, or{' '}
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="text-[#1D4ED8] underline underline-offset-2 cursor-pointer"
+            className="text-[#1D4ED8] dark:text-[#60A5FA] underline underline-offset-2 cursor-pointer"
           >
             browse files
           </button>
         </p>
-        <p className="text-xs text-[#71717A] mt-1">
+        <p className="text-xs text-[#71717A] dark:text-[#8B8B96] mt-1">
           Up to 10 images per batch · JPEG, PNG, WebP, or GIF · Max 10 MB each
         </p>
       </div>
@@ -233,7 +233,7 @@ export function MultiPhotoUploader({
           {files.map((file, idx) => (
             <div
               key={`${file.name}-${idx}`}
-              className="relative bg-white border border-[#E4E4E7] rounded-lg overflow-hidden"
+              className="relative bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg overflow-hidden"
             >
               <img
                 src={previews[idx]}
@@ -248,8 +248,8 @@ export function MultiPhotoUploader({
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
-              <div className="px-2 py-1.5 text-[11px] text-[#52525B]">
-                <p className="truncate font-medium text-[#0D0D0F]">{file.name}</p>
+              <div className="px-2 py-1.5 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
+                <p className="truncate font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">{file.name}</p>
                 <p className="font-mono tabular-nums">{formatBytes(file.size)}</p>
               </div>
             </div>
@@ -262,8 +262,8 @@ export function MultiPhotoUploader({
           role={feedback.kind === 'error' ? 'alert' : 'status'}
           className={`text-xs rounded-md px-3.5 py-2 border ${
             feedback.kind === 'error'
-              ? 'text-red-700 bg-red-50 border-red-200'
-              : 'text-[#1E40AF] bg-[#EFF6FF] border-[#BFDBFE]'
+              ? 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900/70'
+              : 'text-[#1E40AF] dark:text-[#93C5FD] bg-[#EFF6FF] dark:bg-[#172554]/50 border-[#BFDBFE] dark:border-[#1E40AF]/60'
           }`}
         >
           {feedback.text}
@@ -274,7 +274,7 @@ export function MultiPhotoUploader({
         <button
           type="submit"
           disabled={uploading || files.length === 0}
-          className="px-5 py-2.5 text-sm font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] disabled:opacity-50 transition-colors cursor-pointer"
+          className="px-5 py-2.5 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
         >
           {uploading
             ? 'Uploading to S3...'

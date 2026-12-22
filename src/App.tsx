@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
+import type { ThemeMode } from './components/ThemeToggle';
 import { api } from './lib/api';
 import { ArchitectureView } from './views/ArchitectureView';
 import { AuthView } from './views/AuthView';
@@ -29,6 +30,16 @@ import type {
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('home');
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('cm_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'light';
+  });
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('overview');
   const [packages, setPackages] = useState<PhotographyPackage[]>([]);
   const [selectedPackageId, setSelectedPackageId] = useState<string>('wedding-signature');
@@ -46,6 +57,16 @@ export default function App() {
   const [studio, setStudio] = useState<StudioOverview | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem('cm_theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     api
@@ -237,13 +258,15 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#0D0D0F]">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#0D0D0F] text-[#0D0D0F] dark:text-[#F4F4F5] transition-colors duration-200">
       <Header currentRoute={route} user={user} onNavigate={navigate} />
 
       <main className="flex-1">
         {route === 'home' && (
           <HomeView
             packages={packages}
+            theme={theme}
+            onChangeTheme={setTheme}
             onNavigate={navigate}
             onSelectPackageForBooking={handleSelectPackageForBooking}
           />
@@ -338,7 +361,12 @@ export default function App() {
         )}
       </main>
 
-      <Footer onNavigate={navigate} onOpenPortal={openPortal} />
+      <Footer
+        onNavigate={navigate}
+        onOpenPortal={openPortal}
+        theme={theme}
+        onChangeTheme={setTheme}
+      />
     </div>
   );
 }

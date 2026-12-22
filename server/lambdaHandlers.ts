@@ -267,6 +267,14 @@ export async function handleLogin(input: {
   };
 }
 
+function parsePackageHours(duration: string): number {
+  const lower = duration.toLowerCase();
+  const num = parseFloat(lower);
+  if (!Number.isFinite(num) || num <= 0) return 2;
+  if (lower.includes('min')) return Math.round((num / 60) * 2) / 2;
+  return num;
+}
+
 // Lambda: createBooking
 export async function handleCreateBooking(
   user: PublicUser,
@@ -275,6 +283,7 @@ export async function handleCreateBooking(
     eventTitle: string;
     eventDate: string;
     eventTime: string;
+    durationHours?: number;
     location: string;
     guestCount?: number;
     notes?: string;
@@ -292,6 +301,24 @@ export async function handleCreateBooking(
   const location = String(input.location || '').trim().slice(0, 160);
   const notes = String(input.notes || '').trim().slice(0, 600);
   const guestCount = Math.min(Math.max(Number(input.guestCount) || 1, 1), 1000);
+
+  const baseHours = parsePackageHours(pkg.duration);
+  const rawDuration = input.durationHours === undefined || input.durationHours === null
+    ? baseHours
+    : Number(input.durationHours);
+  if (!Number.isFinite(rawDuration) || rawDuration < 1 || rawDuration > 16) {
+    return {
+      statusCode: 400,
+      body: { error: 'Please select a session time limit between 1 and 16 hours.' },
+      ctx,
+    };
+  }
+  const durationHours = Math.round(rawDuration * 2) / 2;
+  const isCustomDuration = Math.abs(durationHours - baseHours) > 0.01;
+  const hourlyRateUsd = pkg.priceUsd / baseHours;
+  const authoritativePriceUsd = isCustomDuration
+    ? Math.max(1, Math.round(durationHours * hourlyRateUsd))
+    : pkg.priceUsd;
 
   if (eventTitle.length < 2) {
     return { statusCode: 400, body: { error: 'Please provide an event or session title.' }, ctx };
@@ -321,10 +348,12 @@ export async function handleCreateBooking(
     serviceCategory: pkg.category,
     packageId: pkg.id,
     packageName: pkg.name,
-    priceUsd: pkg.priceUsd,
+    priceUsd: authoritativePriceUsd,
     eventTitle,
     eventDate,
     eventTime,
+    durationHours,
+    isCustomDuration,
     location,
     guestCount,
     notes,

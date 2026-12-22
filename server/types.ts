@@ -33,6 +33,8 @@ export interface BookingRecord {
   eventTitle: string;
   eventDate: string;
   eventTime: string;
+  durationHours?: number;
+  isCustomDuration?: boolean;
   location: string;
   guestCount: number;
   notes: string;

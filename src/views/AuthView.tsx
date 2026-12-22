@@ -84,15 +84,15 @@ export function AuthView({
     return (
       <div className="animate-view-enter max-w-[1160px] mx-auto px-6 py-14 lg:py-20 space-y-12">
         <div className="max-w-2xl space-y-3">
-          <p className="text-xs font-medium text-[#71717A]">Access Capturing Moments</p>
-          <h1 className="font-editorial text-5xl font-medium text-[#0D0D0F] tracking-tight leading-tight">
+          <p className="text-xs font-medium text-[#71717A] dark:text-[#8B8B96]">Access Capturing Moments</p>
+          <h1 className="font-editorial text-5xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tracking-tight leading-tight">
             Choose your sign-in portal
           </h1>
-          <p className="text-base text-[#52525B] leading-relaxed">
+          <p className="text-base text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
             Clients and studio photographers have separate, role-protected portals with dedicated Amazon S3 and DynamoDB workflows.
           </p>
           {contextMessage && (
-            <p className="text-xs text-[#1D4ED8] pt-1">{contextMessage}</p>
+            <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] pt-1">{contextMessage}</p>
           )}
         </div>
 
@@ -101,9 +101,9 @@ export function AuthView({
           <button
             type="button"
             onClick={() => choosePortal('client')}
-            className="group text-left border border-[#E4E4E7] bg-white rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:border-[#0D0D0F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
+            className="group text-left border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:border-[#0D0D0F] dark:hover:border-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
           >
-            <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5]">
+            <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21]">
               <SmartImage
                 src="/src/assets/images/portfolio_wedding_reception_1797840581808.jpg"
                 alt="Editorial wedding reception dinner under string lights"
@@ -113,18 +113,18 @@ export function AuthView({
             </div>
             <div className="p-8 flex-1 flex flex-col justify-between gap-6">
               <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs text-[#71717A]">
-                  <Users className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                <div className="flex items-center gap-2 text-xs text-[#71717A] dark:text-[#8B8B96]">
+                  <Users className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                   <span>Client Portal</span>
                 </div>
-                <h2 className="font-editorial text-3xl font-medium text-[#0D0D0F]">
+                <h2 className="font-editorial text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
                   Clients &amp; Families
                 </h2>
-                <p className="text-sm text-[#52525B] leading-relaxed">
+                <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
                   Book photography sessions, track confirmation status, upload your own event memories, and download full-resolution galleries with expiring signed links.
                 </p>
               </div>
-              <span className="inline-flex items-center justify-center w-full py-2.5 px-4 text-sm font-medium text-white bg-[#0D0D0F] rounded-md group-hover:bg-[#1D4ED8] transition-colors">
+              <span className="inline-flex items-center justify-center w-full py-2.5 px-4 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md group-hover:bg-[#1D4ED8] dark:group-hover:bg-[#3B82F6] dark:group-hover:text-white transition-colors">
                 Continue to Client Portal
               </span>
             </div>
@@ -176,7 +176,7 @@ export function AuthView({
         className={`grid grid-cols-1 lg:grid-cols-12 border rounded-2xl overflow-hidden ${
           isPhotographer
             ? 'border-[#27272A] bg-[#0D0D0F] text-white'
-            : 'border-[#E4E4E7] bg-white text-[#0D0D0F]'
+            : 'border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] text-[#0D0D0F] dark:text-[#F4F4F5]'
         }`}
       >
         {/* Visual column */}
@@ -220,7 +220,7 @@ export function AuthView({
                 className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isPhotographer
                     ? 'text-white/70 hover:text-white'
-                    : 'text-[#52525B] hover:text-[#0D0D0F]'
+                    : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
                 }`}
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -228,7 +228,7 @@ export function AuthView({
               </button>
               <span
                 className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                  isPhotographer ? 'text-[#60A5FA]' : 'text-[#1D4ED8]'
+                  isPhotographer ? 'text-[#60A5FA]' : 'text-[#1D4ED8] dark:text-[#60A5FA]'
                 }`}
               >
                 {isPhotographer ? (
@@ -243,7 +243,7 @@ export function AuthView({
             <div className="space-y-1.5">
               <h1
                 className={`font-editorial text-4xl font-medium tracking-tight ${
-                  isPhotographer ? 'text-white' : 'text-[#0D0D0F]'
+                  isPhotographer ? 'text-white' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'
                 }`}
               >
                 {mode === 'login'
@@ -255,7 +255,7 @@ export function AuthView({
                     : 'Create client account'}
               </h1>
               {contextMessage && !isPhotographer && (
-                <p className="text-xs text-[#1D4ED8] leading-relaxed">{contextMessage}</p>
+                <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] leading-relaxed">{contextMessage}</p>
               )}
               {isPhotographer && mode === 'register' && portalStatus?.firstRunOpen && (
                 <p className="text-xs text-[#93C5FD] leading-relaxed">
@@ -267,7 +267,7 @@ export function AuthView({
             {/* Segmented mode toggle */}
             <div
               className={`grid grid-cols-2 p-1 rounded-lg ${
-                isPhotographer ? 'bg-white/10' : 'bg-[#F7F7F8]'
+                isPhotographer ? 'bg-white/10' : 'bg-[#F7F7F8] dark:bg-[#1C1C21]'
               }`}
             >
               <button
@@ -280,10 +280,10 @@ export function AuthView({
                   mode === 'login'
                     ? isPhotographer
                       ? 'bg-white text-[#0D0D0F]'
-                      : 'bg-white text-[#0D0D0F] shadow-xs'
+                      : 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
                     : isPhotographer
                       ? 'text-white/70 hover:text-white'
-                      : 'text-[#52525B] hover:text-[#0D0D0F]'
+                      : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
                 }`}
               >
                 Sign In
@@ -298,10 +298,10 @@ export function AuthView({
                   mode === 'register'
                     ? isPhotographer
                       ? 'bg-white text-[#0D0D0F]'
-                      : 'bg-white text-[#0D0D0F] shadow-xs'
+                      : 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
                     : isPhotographer
                       ? 'text-white/70 hover:text-white'
-                      : 'text-[#52525B] hover:text-[#0D0D0F]'
+                      : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
                 }`}
               >
                 Register
@@ -314,7 +314,7 @@ export function AuthView({
                   <div className="space-y-1.5">
                     <label
                       htmlFor="auth-name"
-                      className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F]'}`}
+                      className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
                     >
                       Full Name
                     </label>
@@ -328,17 +328,17 @@ export function AuthView({
                       className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
                         isPhotographer
                           ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                          : 'bg-white border-[#D4D4D8] text-[#0D0D0F] placeholder:text-[#A1A1AA]'
+                          : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
                       }`}
                     />
                   </div>
                   <div className="space-y-1.5">
                     <label
                       htmlFor="auth-phone"
-                      className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F]'}`}
+                      className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
                     >
                       Phone Number{' '}
-                      <span className={isPhotographer ? 'text-white/45 font-normal' : 'text-[#71717A] font-normal'}>
+                      <span className={isPhotographer ? 'text-white/45 font-normal' : 'text-[#71717A] dark:text-[#8B8B96] font-normal'}>
                         (optional)
                       </span>
                     </label>
@@ -351,7 +351,7 @@ export function AuthView({
                       className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
                         isPhotographer
                           ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                          : 'bg-white border-[#D4D4D8] text-[#0D0D0F] placeholder:text-[#A1A1AA]'
+                          : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
                       }`}
                     />
                   </div>
@@ -361,7 +361,7 @@ export function AuthView({
               <div className="space-y-1.5">
                 <label
                   htmlFor="auth-email"
-                  className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F]'}`}
+                  className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
                 >
                   {isPhotographer ? 'Studio Email Address' : 'Email Address'}
                 </label>
@@ -376,7 +376,7 @@ export function AuthView({
                   className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
                     isPhotographer
                       ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                      : 'bg-white border-[#D4D4D8] text-[#0D0D0F] placeholder:text-[#A1A1AA]'
+                      : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
                   }`}
                 />
               </div>
@@ -384,7 +384,7 @@ export function AuthView({
               <div className="space-y-1.5">
                 <label
                   htmlFor="auth-password"
-                  className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F]'}`}
+                  className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
                 >
                   Password
                 </label>
@@ -401,7 +401,7 @@ export function AuthView({
                     className={`w-full px-3.5 py-2.5 pr-10 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
                       isPhotographer
                         ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                        : 'bg-white border-[#D4D4D8] text-[#0D0D0F] placeholder:text-[#A1A1AA]'
+                        : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
                     }`}
                   />
                   <button
@@ -409,7 +409,7 @@ export function AuthView({
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 ${
-                      isPhotographer ? 'text-white/55 hover:text-white' : 'text-[#71717A] hover:text-[#0D0D0F]'
+                      isPhotographer ? 'text-white/55 hover:text-white' : 'text-[#71717A] dark:text-[#8B8B96] hover:text-[#0D0D0F] dark:hover:text-white'
                     }`}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -440,7 +440,7 @@ export function AuthView({
                   className={`text-xs rounded-md px-3 py-2 border ${
                     isPhotographer
                       ? 'text-red-200 bg-red-950/60 border-red-800/70'
-                      : 'text-red-700 bg-red-50 border-red-200'
+                      : 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900/70'
                   }`}
                 >
                   {error}
@@ -453,7 +453,7 @@ export function AuthView({
                 className={`w-full py-2.5 px-4 text-sm font-medium rounded-md disabled:opacity-60 transition-colors cursor-pointer ${
                   isPhotographer
                     ? 'text-[#0D0D0F] bg-white hover:bg-[#1D4ED8] hover:text-white'
-                    : 'text-white bg-[#0D0D0F] hover:bg-[#1D4ED8]'
+                    : 'text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white'
                 }`}
               >
                 {submitting
@@ -470,7 +470,7 @@ export function AuthView({
               </button>
             </form>
 
-            <p className={`text-[11px] leading-relaxed ${isPhotographer ? 'text-white/50' : 'text-[#71717A]'}`}>
+            <p className={`text-[11px] leading-relaxed ${isPhotographer ? 'text-white/50' : 'text-[#71717A] dark:text-[#8B8B96]'}`}>
               Passwords are salted and hashed server-side with scrypt. Session tokens remain strictly in memory during your visit.
             </p>
           </div>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Cormorant Garamond", Georgia, serif;
@@ -15,12 +16,29 @@
   --color-accent-hover: #1e40af;
 }
 
+.dark {
+  --color-canvas: #0d0d0f;
+  --color-surface: #141417;
+  --color-ink: #f4f4f5;
+  --color-muted: #a1a1aa;
+  --color-subtle: #8b8b96;
+  --color-line: #27272a;
+  --color-accent: #3b82f6;
+  --color-accent-hover: #2563eb;
+  color-scheme: dark;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: var(--color-ink);
     scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
   }
 
   h1,

@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { SERVICE_CATEGORIES } from '../data/studioShowcase';
-import { api, formatBytes, formatCurrency, formatReadableDate } from '../lib/api';
+import { api, formatBytes, formatCurrency, formatDurationLabel, formatReadableDate } from '../lib/api';
 import { SmartImage } from '../components/SmartImage';
 import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import type {
@@ -193,16 +193,16 @@ export function PhotographerDashboardView({
   return (
     <div className="animate-view-enter max-w-[1280px] mx-auto px-6 py-12 space-y-8">
       {/* Studio Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-[#E4E4E7]">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-[#E4E4E7] dark:border-[#27272A]">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs text-[#1D4ED8] font-medium">
+          <div className="flex items-center gap-2 text-xs text-[#1D4ED8] dark:text-[#60A5FA] font-medium">
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Photographer Studio Portal · {user.email}</span>
           </div>
-          <h1 className="font-editorial text-4xl font-medium text-[#0D0D0F] tracking-tight">
+          <h1 className="font-editorial text-4xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tracking-tight">
             {user.fullName}
           </h1>
-          <p className="font-mono text-xs text-[#71717A]">
+          <p className="font-mono text-xs text-[#71717A] dark:text-[#8B8B96]">
             {studio?.mode === 'aws-live' ? `Live AWS (${studio.region})` : 'Local Cloud Adapter'} · Bucket: {studio?.s3Bucket || 'capturing-moments-media'}
           </p>
         </div>
@@ -211,7 +211,7 @@ export function PhotographerDashboardView({
           <button
             type="button"
             onClick={() => setActiveTab('deliver')}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
           >
             <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
             Deliver Photos
@@ -219,7 +219,7 @@ export function PhotographerDashboardView({
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#52525B] hover:text-[#0D0D0F] transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5] transition-colors whitespace-nowrap cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             Sign Out
@@ -228,7 +228,7 @@ export function PhotographerDashboardView({
       </div>
 
       {/* Studio navigation tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] rounded-lg w-fit max-w-full overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg w-fit max-w-full overflow-x-auto">
         {STUDIO_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -240,8 +240,8 @@ export function PhotographerDashboardView({
             }}
             className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === tab.id
-                ? 'bg-white text-[#0D0D0F] shadow-xs'
-                : 'text-[#52525B] hover:text-[#0D0D0F]'
+                ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5]'
             }`}
           >
             {tab.label}
@@ -250,78 +250,78 @@ export function PhotographerDashboardView({
       </div>
 
       {statusMessage && (
-        <p role="status" className="text-xs text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] rounded-md px-3.5 py-2">
+        <p role="status" className="text-xs text-[#1E40AF] dark:text-[#93C5FD] bg-[#EFF6FF] dark:bg-[#172554]/50 border border-[#BFDBFE] dark:border-[#1E40AF]/60 rounded-md px-3.5 py-2">
           {statusMessage}
         </p>
       )}
       {statusError && (
-        <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2">
+        <p role="alert" className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 rounded-md px-3.5 py-2">
           {statusError}
         </p>
       )}
 
       {loading && !studio ? (
-        <div className="py-16 text-center text-sm text-[#71717A]">Loading studio workspace...</div>
+        <div className="py-16 text-center text-sm text-[#71717A] dark:text-[#8B8B96]">Loading studio workspace...</div>
       ) : (
         <>
           {/* STUDIO OVERVIEW */}
           {activeTab === 'overview' && (
             <div className="space-y-10">
-              <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-[#E4E4E7] py-6 gap-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-[#E4E4E7] dark:border-[#27272A] py-6 gap-6">
                 <div>
-                  <p className="text-xs text-[#71717A]">Registered Clients</p>
-                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] mt-1 tabular-nums">
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Registered Clients</p>
+                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {studio?.stats.clientCount ?? 0}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#71717A]">Active Bookings</p>
-                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] mt-1 tabular-nums">
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Active Bookings</p>
+                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {studio?.stats.upcomingCount ?? 0}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#71717A]">Projected Revenue</p>
-                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] mt-1 tabular-nums">
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Projected Revenue</p>
+                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {formatCurrency(studio?.stats.totalRevenueUsd ?? 0)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#71717A]">Archive Stored</p>
-                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] mt-1 tabular-nums">
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Archive Stored</p>
+                  <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {formatBytes(studio?.stats.totalBytes ?? 0)}
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                <div className="lg:col-span-6 border border-[#E4E4E7] rounded-xl p-6 space-y-4">
+                <div className="lg:col-span-6 border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-[#0D0D0F]">Recent Client Bookings</h2>
+                    <h2 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">Recent Client Bookings</h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab('bookings')}
-                      className="text-xs text-[#1D4ED8] hover:underline cursor-pointer"
+                      className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                     >
                       Manage all
                     </button>
                   </div>
 
                   {bookings.length === 0 ? (
-                    <p className="text-sm text-[#52525B] py-4">
+                    <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] py-4">
                       No client bookings yet. Reservations created in the Client Portal appear here automatically.
                     </p>
                   ) : (
-                    <div className="divide-y divide-[#E4E4E7]">
+                    <div className="divide-y divide-[#E4E4E7] dark:divide-[#27272A]">
                       {bookings.slice(0, 5).map((b) => (
                         <div key={b.id} className="py-3 flex items-start justify-between gap-4">
                           <div className="min-w-0">
-                            <p className="text-sm font-medium text-[#0D0D0F] truncate">{b.eventTitle}</p>
-                            <p className="text-xs text-[#71717A] truncate">
+                            <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate">{b.eventTitle}</p>
+                            <p className="text-xs text-[#71717A] dark:text-[#8B8B96] truncate">
                               {b.userName} · {formatReadableDate(b.eventDate)} · {b.status}
                             </p>
                           </div>
-                          <span className="font-mono text-xs text-[#0D0D0F] tabular-nums shrink-0">
+                          <span className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums shrink-0">
                             {formatCurrency(b.priceUsd)}
                           </span>
                         </div>
@@ -330,20 +330,20 @@ export function PhotographerDashboardView({
                   )}
                 </div>
 
-                <div className="lg:col-span-6 border border-[#E4E4E7] rounded-xl p-6 space-y-4">
+                <div className="lg:col-span-6 border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-[#0D0D0F]">Latest Gallery Assets</h2>
+                    <h2 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">Latest Gallery Assets</h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab('deliver')}
-                      className="text-xs text-[#1D4ED8] hover:underline cursor-pointer"
+                      className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                     >
                       Deliver more
                     </button>
                   </div>
 
                   {photos.length === 0 ? (
-                    <p className="text-sm text-[#52525B] py-4">
+                    <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] py-4">
                       No photographs have been uploaded yet. Use Deliver Photos to publish edited frames to a client&apos;s private S3 gallery.
                     </p>
                   ) : (
@@ -353,7 +353,7 @@ export function PhotographerDashboardView({
                           key={p.id}
                           type="button"
                           onClick={() => setLightboxIndex(idx)}
-                          className="aspect-[4/3] rounded-lg overflow-hidden bg-[#F4F4F5] cursor-pointer"
+                          className="aspect-[4/3] rounded-lg overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21] cursor-pointer"
                         >
                           <SmartImage
                             src={p.signedUrl}
@@ -375,7 +375,7 @@ export function PhotographerDashboardView({
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="relative flex-1 max-w-sm">
                   <Search
-                    className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2"
+                    className="w-4 h-4 text-[#71717A] dark:text-[#8B8B96] absolute left-3 top-1/2 -translate-y-1/2"
                     aria-hidden="true"
                   />
                   <input
@@ -383,11 +383,11 @@ export function PhotographerDashboardView({
                     value={bookingSearch}
                     onChange={(e) => setBookingSearch(e.target.value)}
                     placeholder="Search client, event, or reference..."
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-[#D4D4D8] rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                    className="w-full pl-9 pr-3 py-2 text-sm border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
                   />
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] rounded-lg overflow-x-auto max-w-full">
+                <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg overflow-x-auto max-w-full">
                   {(['All', ...STATUS_OPTIONS] as const).map((status) => (
                     <button
                       key={status}
@@ -395,8 +395,8 @@ export function PhotographerDashboardView({
                       onClick={() => setBookingFilter(status)}
                       className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         bookingFilter === status
-                          ? 'bg-white text-[#0D0D0F] shadow-xs'
-                          : 'text-[#52525B] hover:text-[#0D0D0F]'
+                          ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                          : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5]'
                       }`}
                     >
                       {status}
@@ -406,7 +406,7 @@ export function PhotographerDashboardView({
               </div>
 
               {filteredBookings.length === 0 ? (
-                <div className="border border-[#E4E4E7] rounded-xl p-12 text-center text-sm text-[#52525B]">
+                <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center text-sm text-[#52525B] dark:text-[#A1A1AA]">
                   No bookings match the current filter.
                 </div>
               ) : (
@@ -414,27 +414,31 @@ export function PhotographerDashboardView({
                   {filteredBookings.map((b) => (
                     <article
                       key={b.id}
-                      className="border border-[#E4E4E7] bg-white rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+                      className="border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
                     >
                       <div className="space-y-1.5 min-w-0">
-                        <p className="text-xs text-[#71717A]">
-                          <span className="font-mono text-[#0D0D0F]">{b.referenceCode}</span>
+                        <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
+                          <span className="font-mono text-[#0D0D0F] dark:text-[#F4F4F5]">{b.referenceCode}</span>
                           {' · '}
                           {b.userName} ({b.userEmail})
                         </p>
-                        <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F]">
+                        <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
                           {b.eventTitle}
                         </h3>
-                        <p className="text-sm text-[#52525B]">
-                          {b.packageName} · {formatReadableDate(b.eventDate)} at {b.eventTime} · {b.location}
+                        <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
+                          {b.packageName} · {formatReadableDate(b.eventDate)} at {b.eventTime}
+                          {b.durationHours
+                            ? ` (${formatDurationLabel(b.durationHours)}${b.isCustomDuration ? ', custom' : ''})`
+                            : ''}{' '}
+                          · {b.location}
                         </p>
-                        <p className="font-mono text-[11px] text-[#71717A] break-all">
+                        <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] break-all">
                           s3://{b.s3Prefix}
                         </p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 shrink-0">
-                        <span className="font-mono text-sm font-medium text-[#0D0D0F] tabular-nums pr-2">
+                        <span className="font-mono text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums pr-2">
                           {formatCurrency(b.priceUsd)}
                         </span>
                         <select
@@ -443,7 +447,7 @@ export function PhotographerDashboardView({
                           onChange={(e) =>
                             handleStatusChange(b.id, e.target.value as BookingRecord['status'])
                           }
-                          className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] rounded-md bg-white"
+                          className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
                         >
                           {STATUS_OPTIONS.map((opt) => (
                             <option key={opt} value={opt}>
@@ -460,7 +464,7 @@ export function PhotographerDashboardView({
                             setCaptureDate(b.eventDate);
                             setActiveTab('deliver');
                           }}
-                          className="px-3.5 py-2 text-xs font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                          className="px-3.5 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors cursor-pointer"
                         >
                           Deliver Gallery
                         </button>
@@ -476,33 +480,33 @@ export function PhotographerDashboardView({
           {activeTab === 'deliver' && (
             <form
               onSubmit={handleDeliver}
-              className="border border-[#E4E4E7] bg-[#F7F7F8] rounded-xl p-6 md:p-8 space-y-6"
+              className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-6 md:p-8 space-y-6"
             >
               <div className="space-y-1">
-                <h2 className="text-lg font-semibold text-[#0D0D0F]">
+                <h2 className="text-lg font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
                   Deliver Edited Photos to Client Gallery
                 </h2>
-                <p className="text-xs text-[#52525B]">
+                <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
                   Files uploaded here are written straight to the selected client&apos;s isolated Amazon S3 prefix and appear in their private gallery with signed download links.
                 </p>
               </div>
 
               {clients.length === 0 ? (
-                <div className="bg-white border border-[#E4E4E7] rounded-lg p-6 text-sm text-[#52525B]">
+                <div className="bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg p-6 text-sm text-[#52525B] dark:text-[#A1A1AA]">
                   No client accounts have registered yet. Once a client signs up through the Client Portal, you can select them here to deliver final galleries.
                 </div>
               ) : (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="space-y-1">
-                      <label htmlFor="dlv-client" className="block text-xs font-medium text-[#52525B]">
+                      <label htmlFor="dlv-client" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Recipient Client
                       </label>
                       <select
                         id="dlv-client"
                         value={selectedClientId}
                         onChange={(e) => setSelectedClientId(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
                       >
                         {clients.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -513,7 +517,7 @@ export function PhotographerDashboardView({
                     </div>
 
                     <div className="space-y-1">
-                      <label htmlFor="dlv-event" className="block text-xs font-medium text-[#52525B]">
+                      <label htmlFor="dlv-event" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Event / Album Name
                       </label>
                       <input
@@ -524,7 +528,7 @@ export function PhotographerDashboardView({
                         value={eventTitle}
                         onChange={(e) => setEventTitle(e.target.value)}
                         placeholder="Final Edited Collection"
-                        className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
                       />
                       <datalist id="studio-client-events">
                         {clientBookings.map((b) => (
@@ -534,14 +538,14 @@ export function PhotographerDashboardView({
                     </div>
 
                     <div className="space-y-1">
-                      <label htmlFor="dlv-category" className="block text-xs font-medium text-[#52525B]">
+                      <label htmlFor="dlv-category" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Category
                       </label>
                       <select
                         id="dlv-category"
                         value={category}
                         onChange={(e) => setCategory(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
                       >
                         {SERVICE_CATEGORIES.map((cat) => (
                           <option key={cat} value={cat}>
@@ -552,7 +556,7 @@ export function PhotographerDashboardView({
                     </div>
 
                     <div className="space-y-1">
-                      <label htmlFor="dlv-date" className="block text-xs font-medium text-[#52525B]">
+                      <label htmlFor="dlv-date" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Session Date
                       </label>
                       <input
@@ -560,14 +564,14 @@ export function PhotographerDashboardView({
                         type="date"
                         value={captureDate}
                         onChange={(e) => setCaptureDate(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="dlv-note" className="block text-xs font-medium text-[#52525B]">
-                      Delivery Note / Camera Info <span className="font-normal text-[#71717A]">(optional)</span>
+                    <label htmlFor="dlv-note" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                      Delivery Note / Camera Info <span className="font-normal text-[#71717A] dark:text-[#8B8B96]">(optional)</span>
                     </label>
                     <input
                       id="dlv-note"
@@ -575,7 +579,7 @@ export function PhotographerDashboardView({
                       value={cameraNote}
                       onChange={(e) => setCameraNote(e.target.value)}
                       placeholder="Color-graded print masters · 50mm f/1.4"
-                      className="w-full px-3 py-2 text-sm bg-white border border-[#D4D4D8] rounded-md"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
                     />
                   </div>
 
@@ -589,7 +593,7 @@ export function PhotographerDashboardView({
                     className={`border border-dashed rounded-xl p-6 text-center transition-colors ${
                       dragging
                         ? 'border-[#1D4ED8] bg-[#1D4ED8]/5'
-                        : 'border-[#D4D4D8] bg-white hover:border-[#71717A]'
+                        : 'border-[#D4D4D8] dark:border-[#3F3F46] bg-white dark:bg-[#141417] hover:border-[#71717A] dark:hover:border-[#52525B]'
                     }`}
                   >
                     <input
@@ -605,18 +609,18 @@ export function PhotographerDashboardView({
                       }}
                       className="hidden"
                     />
-                    <UploadCloud className="w-7 h-7 mx-auto text-[#52525B] mb-2" aria-hidden="true" />
-                    <p className="text-sm text-[#0D0D0F] font-medium">
+                    <UploadCloud className="w-7 h-7 mx-auto text-[#52525B] dark:text-[#A1A1AA] mb-2" aria-hidden="true" />
+                    <p className="text-sm text-[#0D0D0F] dark:text-[#F4F4F5] font-medium">
                       Drop edited gallery files here, or{' '}
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-[#1D4ED8] underline underline-offset-2 cursor-pointer"
+                        className="text-[#1D4ED8] dark:text-[#60A5FA] underline underline-offset-2 cursor-pointer"
                       >
                         browse files
                       </button>
                     </p>
-                    <p className="text-xs text-[#71717A] mt-1">
+                    <p className="text-xs text-[#71717A] dark:text-[#8B8B96] mt-1">
                       Up to 10 images per batch · JPEG, PNG, WebP, or GIF · Max 10 MB each
                     </p>
                   </div>
@@ -626,7 +630,7 @@ export function PhotographerDashboardView({
                       {files.map((file, idx) => (
                         <div
                           key={`${file.name}-${idx}`}
-                          className="relative bg-white border border-[#E4E4E7] rounded-lg overflow-hidden"
+                          className="relative bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg overflow-hidden"
                         >
                           <img src={previews[idx]} alt={file.name} className="w-full h-24 object-cover" />
                           <button
@@ -637,8 +641,8 @@ export function PhotographerDashboardView({
                           >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
-                          <div className="px-2 py-1.5 text-[11px] text-[#52525B]">
-                            <p className="truncate font-medium text-[#0D0D0F]">{file.name}</p>
+                          <div className="px-2 py-1.5 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
+                            <p className="truncate font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">{file.name}</p>
                             <p className="font-mono tabular-nums">{formatBytes(file.size)}</p>
                           </div>
                         </div>
@@ -650,7 +654,7 @@ export function PhotographerDashboardView({
                     <button
                       type="submit"
                       disabled={delivering || files.length === 0}
-                      className="px-6 py-2.5 text-sm font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] disabled:opacity-50 transition-colors cursor-pointer"
+                      className="px-6 py-2.5 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       {delivering
                         ? 'Publishing to Client S3...'
@@ -666,18 +670,18 @@ export function PhotographerDashboardView({
           {activeTab === 'clients' && (
             <div className="space-y-4">
               {clients.length === 0 ? (
-                <div className="border border-[#E4E4E7] rounded-xl p-12 text-center space-y-2">
-                  <Users className="w-6 h-6 mx-auto text-[#71717A]" aria-hidden="true" />
-                  <p className="font-editorial text-2xl text-[#0D0D0F]">No clients registered yet</p>
-                  <p className="text-sm text-[#52525B]">
+                <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center space-y-2">
+                  <Users className="w-6 h-6 mx-auto text-[#71717A] dark:text-[#8B8B96]" aria-hidden="true" />
+                  <p className="font-editorial text-2xl text-[#0D0D0F] dark:text-[#F4F4F5]">No clients registered yet</p>
+                  <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
                     Client accounts created via the Client Portal appear here with their S3 storage summary.
                   </p>
                 </div>
               ) : (
-                <div className="overflow-x-auto border border-[#E4E4E7] rounded-xl">
+                <div className="overflow-x-auto border border-[#E4E4E7] dark:border-[#27272A] rounded-xl">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
-                      <tr className="border-b border-[#E4E4E7] bg-[#F7F7F8] text-xs font-medium text-[#52525B]">
+                      <tr className="border-b border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         <th className="py-3 px-4">Client</th>
                         <th className="py-3 px-4">S3 Prefix</th>
                         <th className="py-3 px-4">Bookings</th>
@@ -686,26 +690,26 @@ export function PhotographerDashboardView({
                         <th className="py-3 px-4 text-right">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E4E4E7]">
+                    <tbody className="divide-y divide-[#E4E4E7] dark:divide-[#27272A]">
                       {clients.map((c) => (
-                        <tr key={c.id} className="bg-white">
+                        <tr key={c.id} className="bg-white dark:bg-[#141417]">
                           <td className="py-3.5 px-4">
-                            <p className="font-medium text-[#0D0D0F]">{c.fullName}</p>
-                            <p className="text-xs text-[#71717A]">{c.email}</p>
+                            <p className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">{c.fullName}</p>
+                            <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">{c.email}</p>
                           </td>
-                          <td className="py-3.5 px-4 font-mono text-xs text-[#52525B]">
+                          <td className="py-3.5 px-4 font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
                             <span className="inline-flex items-center gap-1.5">
-                              <FolderOpen className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                              <FolderOpen className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
                               {c.s3Prefix}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#0D0D0F]">
+                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#0D0D0F] dark:text-[#F4F4F5]">
                             {c.bookingCount}
                           </td>
-                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#0D0D0F]">
+                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#0D0D0F] dark:text-[#F4F4F5]">
                             {c.photoCount}
                           </td>
-                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#52525B]">
+                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#52525B] dark:text-[#A1A1AA]">
                             {formatBytes(c.totalBytes)}
                           </td>
                           <td className="py-3.5 px-4 text-right">
@@ -715,7 +719,7 @@ export function PhotographerDashboardView({
                                 setSelectedClientId(c.id);
                                 setActiveTab('deliver');
                               }}
-                              className="text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap cursor-pointer"
+                              className="text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline whitespace-nowrap cursor-pointer"
                             >
                               Deliver photos
                             </button>
