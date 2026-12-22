@@ -6,6 +6,7 @@ import {
   dbCreatePhoto,
   dbCreateUser,
   dbDeleteBooking,
+  dbDeleteLoginHistoryByDateRange,
   dbDeletePhoto,
   dbFindUserByEmail,
   dbFindUserById,
@@ -17,7 +18,6 @@ import {
   dbListAllPhotos,
   dbListAllUsers,
   dbListBookingsByUser,
-  dbListLoginHistoryByUser,
   dbListPhotosByUser,
   dbMarkPasswordResetUsed,
   dbRecordBookingPayment,
@@ -41,6 +41,7 @@ import {
   hashPassword,
   hashSessionToken,
   issueSessionToken,
+  isLoginHistoryAdmin,
   toPublicUser,
   verifyPassword,
 } from './auth.ts';
@@ -328,13 +329,54 @@ export async function handleLogin(
   };
 }
 
-// Lambda: getMyLoginHistory (strictly scoped to authenticated user's own account)
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function parseCustomDateRange(
+  fromDateRaw: string,
+  toDateRaw: string,
+  tzOffsetMinutesRaw?: number
+): { fromDate: string; toDate: string; fromIso: string; toIso: string } | null {
+  const fromDate = fromDateRaw.trim();
+  const toDate = (toDateRaw.trim() || fromDate);
+  if (!isValidIsoDate(fromDate) || !isValidIsoDate(toDate)) return null;
+  if (fromDate > toDate) return null;
+
+  const tzOffsetMinutes =
+    typeof tzOffsetMinutesRaw === 'number' && Number.isFinite(tzOffsetMinutesRaw)
+      ? Math.min(Math.max(Math.round(tzOffsetMinutesRaw), -840), 840)
+      : 0;
+
+  const [fy, fm, fd] = fromDate.split('-').map(Number);
+  const [ty, tm, td] = toDate.split('-').map(Number);
+  const fromMs = Date.UTC(fy, fm - 1, fd, 0, 0, 0, 0) + tzOffsetMinutes * 60_000;
+  const toMs = Date.UTC(ty, tm - 1, td, 23, 59, 59, 999) + tzOffsetMinutes * 60_000;
+  return {
+    fromDate,
+    toDate,
+    fromIso: new Date(fromMs).toISOString(),
+    toIso: new Date(toMs).toISOString(),
+  };
+}
+
+// Lambda: getMyLoginHistory (restricted exclusively to LOGIN_HISTORY_ADMIN_EMAIL)
 export async function handleGetMyLoginHistory(
   user: PublicUser,
-  options?: { portal?: PortalRole; limit?: number }
+  options?: { portal?: PortalRole; status?: 'success' | 'failed'; limit?: number }
 ) {
   const ctx = createLambdaContext('capturing-moments-login-history');
-  const history = await dbListLoginHistoryByUser(user.id, options);
+  if (!isLoginHistoryAdmin(user.email)) {
+    return {
+      statusCode: 403,
+      body: { error: 'You do not have permission to access login history.' },
+      ctx,
+    };
+  }
+  const history = await dbListAllLoginHistory(options);
   return {
     statusCode: 200,
     body: { history, lambdaRequestId: ctx.requestId },
@@ -342,19 +384,74 @@ export async function handleGetMyLoginHistory(
   };
 }
 
-// Lambda: studioLoginHistory (photographer portal only — audit trail across both portals)
+// Lambda: studioLoginHistory (photographer portal + LOGIN_HISTORY_ADMIN_EMAIL only)
 export async function handleStudioLoginHistory(
   photographer: PublicUser,
   options?: { portal?: PortalRole; status?: 'success' | 'failed'; limit?: number }
 ) {
   const ctx = createLambdaContext('capturing-moments-studio-login-history');
-  if (photographer.role !== 'photographer') {
-    return { statusCode: 403, body: { error: 'Photographer portal access required.' }, ctx };
+  if (photographer.role !== 'photographer' || !isLoginHistoryAdmin(photographer.email)) {
+    return {
+      statusCode: 403,
+      body: { error: 'You do not have permission to access login history.' },
+      ctx,
+    };
   }
   const history = await dbListAllLoginHistory(options);
   return {
     statusCode: 200,
     body: { history, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
+// Lambda: deleteLoginHistoryByDate (restricted exclusively to LOGIN_HISTORY_ADMIN_EMAIL)
+export async function handleDeleteLoginHistoryByDate(
+  user: PublicUser,
+  input: {
+    fromDate?: string;
+    toDate?: string;
+    portal?: string;
+    tzOffsetMinutes?: number;
+  },
+  requireStudioRole = false
+) {
+  const ctx = createLambdaContext('capturing-moments-login-history-delete');
+  if ((requireStudioRole && user.role !== 'photographer') || !isLoginHistoryAdmin(user.email)) {
+    return {
+      statusCode: 403,
+      body: { error: 'You do not have permission to delete login history.' },
+      ctx,
+    };
+  }
+
+  const parsed = parseCustomDateRange(
+    String(input.fromDate || ''),
+    String(input.toDate || ''),
+    input.tzOffsetMinutes
+  );
+  if (!parsed) {
+    return {
+      statusCode: 400,
+      body: { error: 'Please select a valid date range (From Date must be on or before To Date).' },
+      ctx,
+    };
+  }
+
+  const rawPortal = String(input.portal || '').toLowerCase();
+  const portal: PortalRole | undefined =
+    rawPortal === 'client' || rawPortal === 'photographer' ? rawPortal : undefined;
+
+  const deletedCount = await dbDeleteLoginHistoryByDateRange(parsed.fromIso, parsed.toIso, portal);
+  return {
+    statusCode: 200,
+    body: {
+      deletedCount,
+      fromDate: parsed.fromDate,
+      toDate: parsed.toDate,
+      portal: portal || 'all',
+      lambdaRequestId: ctx.requestId,
+    },
     ctx,
   };
 }
@@ -1169,11 +1266,12 @@ export async function handleStudioOverview(photographer: PublicUser) {
     return { statusCode: 403, body: { error: 'Photographer portal access required.' }, ctx };
   }
 
+  const canViewHistory = isLoginHistoryAdmin(photographer.email);
   const [allUsers, bookings, photoRecords, loginHistory] = await Promise.all([
     dbListAllUsers(),
     dbListAllBookings(),
     dbListAllPhotos(),
-    dbListAllLoginHistory({ limit: 50 }),
+    canViewHistory ? dbListAllLoginHistory({ limit: 50 }) : Promise.resolve([]),
   ]);
 
   const clients = allUsers.map((u) => {
@@ -1216,7 +1314,7 @@ export async function handleStudioOverview(photographer: PublicUser) {
         totalBytes: photos.reduce((sum, p) => sum + p.sizeBytes, 0),
         totalRevenueUsd,
         collectedRevenueUsd,
-        loginEventCount: loginHistory.length,
+        ...(canViewHistory ? { loginEventCount: loginHistory.length } : {}),
       },
       clients,
       bookings,

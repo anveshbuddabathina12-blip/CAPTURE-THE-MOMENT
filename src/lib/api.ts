@@ -82,6 +82,28 @@ export const api = {
     );
   },
 
+  deleteLoginHistory: (
+    token: string,
+    payload: { fromDate: string; toDate: string; portal?: PortalType }
+  ) =>
+    requestJson<{
+      deletedCount: number;
+      fromDate: string;
+      toDate: string;
+      portal: string;
+      lambdaRequestId: string;
+    }>(
+      '/api/auth/login-history',
+      {
+        method: 'DELETE',
+        body: JSON.stringify({
+          ...payload,
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
+        }),
+      },
+      token
+    ),
+
   forgotPassword: (payload: { email: string; portal: PortalType }) =>
     requestJson<{ requested: boolean; emailDeliveryConfigured: boolean; message: string }>(
       '/api/auth/forgot-password',
@@ -224,6 +246,28 @@ export const api = {
       token
     );
   },
+
+  deleteStudioLoginHistory: (
+    token: string,
+    payload: { fromDate: string; toDate: string; portal?: PortalType }
+  ) =>
+    requestJson<{
+      deletedCount: number;
+      fromDate: string;
+      toDate: string;
+      portal: string;
+      lambdaRequestId: string;
+    }>(
+      '/api/studio/login-history',
+      {
+        method: 'DELETE',
+        body: JSON.stringify({
+          ...payload,
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
+        }),
+      },
+      token
+    ),
 
   updateStudioProfile: (
     token: string,

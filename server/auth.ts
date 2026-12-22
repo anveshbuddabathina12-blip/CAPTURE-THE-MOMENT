@@ -4,6 +4,16 @@ import { dbDeleteSession, dbFindSession, dbFindUserById, dbSaveSession } from '.
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 export const BOTH_PORTAL_ROLES: PortalRole[] = ['client', 'photographer'];
+export const LOGIN_HISTORY_ADMIN_EMAIL = (
+  process.env.LOGIN_HISTORY_ADMIN_EMAIL || 'anvesh.buddabathina12@gmail.com'
+)
+  .trim()
+  .toLowerCase();
+
+export function isLoginHistoryAdmin(email?: string | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase() === LOGIN_HISTORY_ADMIN_EMAIL;
+}
 
 export function hashPassword(password: string, existingSalt?: string): { hash: string; salt: string } {
   const salt = existingSalt || crypto.randomBytes(16).toString('hex');
@@ -81,6 +91,7 @@ export function toPublicUser(user: StoredUser, activePortal?: PortalRole): Publi
     role: portal,
     roles: getUserRoles(user),
     activePortal: portal,
+    canManageLoginHistory: isLoginHistoryAdmin(user.email),
     authProvider: user.authProvider || 'password',
     studioSpecialty: user.studioSpecialty,
     studioCity: user.studioCity,

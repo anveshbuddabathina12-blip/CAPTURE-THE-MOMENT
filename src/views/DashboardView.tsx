@@ -19,6 +19,7 @@ import type {
   DashboardTab,
   LoginHistoryRecord,
   PhotoItem,
+  PortalType,
   PublicUser,
 } from '../types';
 
@@ -35,6 +36,11 @@ interface DashboardViewProps {
   onChangeTab: (tab: DashboardTab) => void;
   onSignOut: () => void;
   onRefreshHistory: () => void;
+  onDeleteHistoryByDate: (payload: {
+    fromDate: string;
+    toDate: string;
+    portal?: PortalType;
+  }) => Promise<{ deletedCount: number; fromDate: string; toDate: string }>;
   onBookNew: () => void;
   onInspectConfirmation: (booking: BookingRecord) => void;
   onPhotosAdded: (newPhotos: PhotoItem[]) => void;
@@ -66,6 +72,7 @@ export function DashboardView({
   onChangeTab,
   onSignOut,
   onRefreshHistory,
+  onDeleteHistoryByDate,
   onBookNew,
   onInspectConfirmation,
   onPhotosAdded,
@@ -82,6 +89,14 @@ export function DashboardView({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [actionMessage, setActionMessage] = useState<string>('');
   const [actionError, setActionError] = useState<string>('');
+
+  const canManageHistory = Boolean(user.canManageLoginHistory);
+  const visibleTabs = useMemo(
+    () => (canManageHistory ? TABS : TABS.filter((tab) => tab.id !== 'history')),
+    [canManageHistory]
+  );
+  const effectiveTab: DashboardTab =
+    activeTab === 'history' && !canManageHistory ? 'overview' : activeTab;
 
   const totalBytes = useMemo(
     () => photos.reduce((sum, p) => sum + p.sizeBytes, 0),
@@ -237,7 +252,7 @@ export function DashboardView({
 
       {/* Tabbed workspace selector */}
       <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg w-fit max-w-full overflow-x-auto">
-        {TABS.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -247,7 +262,7 @@ export function DashboardView({
               onChangeTab(tab.id);
             }}
             className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === tab.id
+              effectiveTab === tab.id
                 ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
                 : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5]'
             }`}
@@ -273,7 +288,7 @@ export function DashboardView({
       ) : (
         <>
           {/* OVERVIEW TAB */}
-          {activeTab === 'overview' && (
+          {effectiveTab === 'overview' && (
             <div className="space-y-10">
               {/* Flat metrics row */}
               <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-[#E4E4E7] dark:border-[#27272A] py-6 gap-6">
@@ -415,7 +430,7 @@ export function DashboardView({
           )}
 
           {/* BOOKINGS TAB */}
-          {activeTab === 'bookings' && (
+          {effectiveTab === 'bookings' && (
             <div className="space-y-4">
               {bookings.length === 0 ? (
                 <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center space-y-3">
@@ -526,7 +541,7 @@ export function DashboardView({
           )}
 
           {/* PHOTO GALLERY TAB */}
-          {activeTab === 'gallery' && (
+          {effectiveTab === 'gallery' && (
             <div className="space-y-8">
               <MultiPhotoUploader
                 token={token}
@@ -664,7 +679,7 @@ export function DashboardView({
           )}
 
           {/* CLOUD STORAGE INSPECTOR TAB */}
-          {activeTab === 'cloud' && (
+          {effectiveTab === 'cloud' && (
             <div className="space-y-8">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-2">
@@ -734,15 +749,17 @@ export function DashboardView({
             </div>
           )}
 
-          {/* LOGIN HISTORY TAB */}
-          {activeTab === 'history' && (
+          {/* LOGIN HISTORY TAB (Authorized Admin Only) */}
+          {effectiveTab === 'history' && canManageHistory && (
             <LoginHistoryPanel
               records={loginHistory}
               loading={historyLoading}
               onRefresh={onRefreshHistory}
+              onDeleteByDate={onDeleteHistoryByDate}
+              showUserColumn
               currentUserId={user.id}
-              heading="Your Login History"
-              description="Every sign-in, portal switch, social login, and logout for your account across both the Client and Photographer portals."
+              heading="Portal Login History"
+              description="Restricted admin view: audit sign-ins, failed attempts, social logins, and sign-outs across both portals, and delete entries by custom date."
             />
           )}
         </>

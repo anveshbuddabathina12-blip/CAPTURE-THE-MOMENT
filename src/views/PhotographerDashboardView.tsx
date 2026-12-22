@@ -16,6 +16,7 @@ import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import type {
   BookingRecord,
   LoginHistoryRecord,
+  PortalType,
   PublicUser,
   StudioOverview,
   StudioTab,
@@ -30,6 +31,11 @@ interface PhotographerDashboardViewProps {
   loading: boolean;
   onRefresh: () => Promise<void>;
   onRefreshHistory: () => void;
+  onDeleteHistoryByDate: (payload: {
+    fromDate: string;
+    toDate: string;
+    portal?: PortalType;
+  }) => Promise<{ deletedCount: number; fromDate: string; toDate: string }>;
   onProfileUpdated: (user: PublicUser) => void;
   onSignOut: () => void;
 }
@@ -58,10 +64,24 @@ export function PhotographerDashboardView({
   loading,
   onRefresh,
   onRefreshHistory,
+  onDeleteHistoryByDate,
   onProfileUpdated,
   onSignOut,
 }: PhotographerDashboardViewProps) {
   const [activeTab, setActiveTab] = useState<StudioTab>('overview');
+  const canManageHistory = Boolean(user.canManageLoginHistory);
+  const visibleTabs = useMemo(
+    () => (canManageHistory ? STUDIO_TABS : STUDIO_TABS.filter((tab) => tab.id !== 'history')),
+    [canManageHistory]
+  );
+  const effectiveTab: StudioTab =
+    activeTab === 'history' && !canManageHistory ? 'overview' : activeTab;
+
+  useEffect(() => {
+    if (!canManageHistory && activeTab === 'history') {
+      setActiveTab('overview');
+    }
+  }, [canManageHistory, activeTab]);
   const [bookingFilter, setBookingFilter] = useState<string>('All');
   const [onlyMine, setOnlyMine] = useState(false);
   const [bookingSearch, setBookingSearch] = useState('');
@@ -270,7 +290,7 @@ export function PhotographerDashboardView({
 
       {/* Studio navigation tabs */}
       <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg w-fit max-w-full overflow-x-auto">
-        {STUDIO_TABS.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -280,7 +300,7 @@ export function PhotographerDashboardView({
               setActiveTab(tab.id);
             }}
             className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === tab.id
+              effectiveTab === tab.id
                 ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
                 : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5]'
             }`}
@@ -306,7 +326,7 @@ export function PhotographerDashboardView({
       ) : (
         <>
           {/* STUDIO OVERVIEW */}
-          {activeTab === 'overview' && (
+          {effectiveTab === 'overview' && (
             <div className="space-y-10">
               <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-[#E4E4E7] dark:border-[#27272A] py-6 gap-6">
                 <div>
@@ -497,7 +517,7 @@ export function PhotographerDashboardView({
           )}
 
           {/* ALL CLIENT BOOKINGS */}
-          {activeTab === 'bookings' && (
+          {effectiveTab === 'bookings' && (
             <div className="space-y-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="relative flex-1 max-w-sm">
@@ -631,7 +651,7 @@ export function PhotographerDashboardView({
           )}
 
           {/* DELIVER PHOTOS TO CLIENT S3 PREFIX */}
-          {activeTab === 'deliver' && (
+          {effectiveTab === 'deliver' && (
             <form
               onSubmit={handleDeliver}
               className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-6 md:p-8 space-y-6"
@@ -821,7 +841,7 @@ export function PhotographerDashboardView({
           )}
 
           {/* CLIENT ROSTER */}
-          {activeTab === 'clients' && (
+          {effectiveTab === 'clients' && (
             <div className="space-y-4">
               {clients.length === 0 ? (
                 <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center space-y-2">
@@ -887,16 +907,17 @@ export function PhotographerDashboardView({
             </div>
           )}
 
-          {/* LOGIN HISTORY AUDIT */}
-          {activeTab === 'history' && (
+          {/* LOGIN HISTORY AUDIT (Authorized Admin Only) */}
+          {effectiveTab === 'history' && canManageHistory && (
             <LoginHistoryPanel
               records={loginHistory}
               loading={historyLoading}
               onRefresh={onRefreshHistory}
+              onDeleteByDate={onDeleteHistoryByDate}
               showUserColumn
               currentUserId={user.id}
               heading="Portal Login History"
-              description="Audit all sign-ins, failed attempts, portal switches, and logouts across both the Client and Photographer portals."
+              description="Restricted admin view: audit sign-ins, failed attempts, social logins, and sign-outs across both portals, and delete entries by custom date."
             />
           )}
         </>

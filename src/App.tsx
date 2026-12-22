@@ -102,7 +102,7 @@ export default function App() {
   const loadClientHistory = useCallback(async (activeToken: string) => {
     setHistoryLoading(true);
     try {
-      const res = await api.getLoginHistory(activeToken, { limit: 100 });
+      const res = await api.getLoginHistory(activeToken, { limit: 500 });
       setLoginHistory(res.history);
     } catch {
       // Keep existing list on transient error
@@ -114,7 +114,7 @@ export default function App() {
   const loadStudioHistory = useCallback(async (activeToken: string) => {
     setHistoryLoading(true);
     try {
-      const res = await api.getStudioLoginHistory(activeToken, { limit: 200 });
+      const res = await api.getStudioLoginHistory(activeToken, { limit: 500 });
       setStudioLoginHistory(res.history);
     } catch {
       // Keep existing list on transient error
@@ -123,14 +123,16 @@ export default function App() {
     }
   }, []);
 
-  const loadClientWorkspace = useCallback(async (activeToken: string) => {
+  const loadClientWorkspace = useCallback(async (activeToken: string, canAccessHistory = false) => {
     setWorkspaceLoading(true);
     try {
       const [bkgRes, phoRes, archRes, histRes] = await Promise.all([
         api.listBookings(activeToken),
         api.listPhotos(activeToken),
         api.getArchitecture(activeToken),
-        api.getLoginHistory(activeToken, { limit: 100 }).catch(() => ({ history: [] })),
+        canAccessHistory
+          ? api.getLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
+          : Promise.resolve({ history: [] }),
       ]);
       setBookings(bkgRes.bookings);
       setPhotos(phoRes.photos);
@@ -143,13 +145,15 @@ export default function App() {
     }
   }, []);
 
-  const loadStudioWorkspace = useCallback(async (activeToken: string) => {
+  const loadStudioWorkspace = useCallback(async (activeToken: string, canAccessHistory = false) => {
     setWorkspaceLoading(true);
     try {
       const [studioRes, archRes, histRes] = await Promise.all([
         api.getStudioOverview(activeToken),
         api.getArchitecture(activeToken),
-        api.getStudioLoginHistory(activeToken, { limit: 200 }).catch(() => ({ history: [] })),
+        canAccessHistory
+          ? api.getStudioLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
+          : Promise.resolve({ history: [] }),
       ]);
       setStudio(studioRes);
       setArchitecture(archRes);
@@ -160,6 +164,30 @@ export default function App() {
       setWorkspaceLoading(false);
     }
   }, []);
+
+  const handleDeleteClientHistory = useCallback(
+    async (payload: { fromDate: string; toDate: string; portal?: PortalType }) => {
+      if (!token) {
+        throw new Error('Authentication required.');
+      }
+      const res = await api.deleteLoginHistory(token, payload);
+      await loadClientHistory(token);
+      return res;
+    },
+    [token, loadClientHistory]
+  );
+
+  const handleDeleteStudioHistory = useCallback(
+    async (payload: { fromDate: string; toDate: string; portal?: PortalType }) => {
+      if (!token) {
+        throw new Error('Authentication required.');
+      }
+      const res = await api.deleteStudioLoginHistory(token, payload);
+      await loadStudioHistory(token);
+      return res;
+    },
+    [token, loadStudioHistory]
+  );
 
   const openPortal = (portal: PortalType) => {
     setAuthContextMessage('');
@@ -222,17 +250,21 @@ export default function App() {
   };
 
   const handleAuthenticated = async (nextUser: PublicUser, nextToken: string) => {
+    const canAccessHistory = Boolean(nextUser.canManageLoginHistory);
     setUser(nextUser);
     setToken(nextToken);
     setAuthContextMessage('');
     setRequestedPortal(null);
+    if (!canAccessHistory) {
+      setDashboardTab('overview');
+    }
 
     if (nextUser.role === 'photographer') {
-      await loadStudioWorkspace(nextToken);
+      await loadStudioWorkspace(nextToken, canAccessHistory);
       loadPhotographers();
       setRoute('studio');
     } else {
-      await loadClientWorkspace(nextToken);
+      await loadClientWorkspace(nextToken, canAccessHistory);
       setRoute(postAuthRoute === 'book' ? 'book' : 'dashboard');
     }
     setPostAuthRoute(null);
@@ -244,6 +276,7 @@ export default function App() {
     setUser(null);
     setToken(null);
     setRequestedPortal(null);
+    setDashboardTab('overview');
     setBookings([]);
     setPhotos([]);
     setStudio(null);
@@ -400,6 +433,7 @@ export default function App() {
             onChangeTab={setDashboardTab}
             onSignOut={handleSignOut}
             onRefreshHistory={() => void loadClientHistory(token)}
+            onDeleteHistoryByDate={handleDeleteClientHistory}
             onBookNew={() => navigate('book')}
             onInspectConfirmation={(booking) => {
               setConfirmedBooking(booking);
@@ -423,8 +457,9 @@ export default function App() {
             loginHistory={studioLoginHistory}
             historyLoading={historyLoading}
             loading={workspaceLoading}
-            onRefresh={() => loadStudioWorkspace(token)}
+            onRefresh={() => loadStudioWorkspace(token, Boolean(user.canManageLoginHistory))}
             onRefreshHistory={() => void loadStudioHistory(token)}
+            onDeleteHistoryByDate={handleDeleteStudioHistory}
             onProfileUpdated={(updatedUser) => {
               setUser(updatedUser);
               loadPhotographers();

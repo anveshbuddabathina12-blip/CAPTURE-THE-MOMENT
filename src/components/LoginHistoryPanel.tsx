@@ -1,11 +1,26 @@
 import { useMemo, useState } from 'react';
-import { ArrowRightLeft, Camera, History, RefreshCw, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Calendar,
+  Camera,
+  History,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import type { LoginEventType, LoginHistoryRecord, PortalType } from '../types';
 
 interface LoginHistoryPanelProps {
   records: LoginHistoryRecord[];
   loading: boolean;
   onRefresh: () => void;
+  onDeleteByDate?: (payload: {
+    fromDate: string;
+    toDate: string;
+    portal?: PortalType;
+  }) => Promise<{ deletedCount: number; fromDate: string; toDate: string }>;
   showUserColumn?: boolean;
   currentUserId?: string;
   heading?: string;
@@ -40,18 +55,42 @@ function formatTimestamp(iso: string): string {
   }).format(date);
 }
 
+function getLocalDateKey(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getTodayLocalIso(): string {
+  return getLocalDateKey(new Date().toISOString());
+}
+
 export function LoginHistoryPanel({
   records,
   loading,
   onRefresh,
+  onDeleteByDate,
   showUserColumn = false,
   currentUserId,
   heading = 'Login History',
-  description = 'Track every sign-in, portal switch, social login, and sign-out across both the Client and Photographer portals.',
+  description = 'Track every sign-in, social login, failed attempt, and sign-out across both the Client and Photographer portals.',
 }: LoginHistoryPanelProps) {
   const [portalFilter, setPortalFilter] = useState<'all' | PortalType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'failed'>('all');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'mine'>('all');
+
+  // Custom date deletion state
+  const today = getTodayLocalIso();
+  const [fromDate, setFromDate] = useState(today);
+  const [toDate, setToDate] = useState(today);
+  const [deletePortal, setDeletePortal] = useState<'all' | PortalType>('all');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState('');
+  const [deleteError, setDeleteError] = useState('');
 
   const filtered = useMemo(() => {
     return records.filter((item) => {
@@ -70,6 +109,57 @@ export function LoginHistoryPanel({
       failed: records.filter((r) => r.status === 'failed').length,
     };
   }, [records]);
+
+  const effectiveToDate = toDate || fromDate;
+  const dateRangeValid = Boolean(fromDate && effectiveToDate && fromDate <= effectiveToDate);
+
+  const matchingDeleteCount = useMemo(() => {
+    if (!dateRangeValid) return 0;
+    return records.filter((item) => {
+      if (deletePortal !== 'all' && item.portal !== deletePortal) return false;
+      const dayKey = getLocalDateKey(item.timestamp);
+      return dayKey >= fromDate && dayKey <= effectiveToDate;
+    }).length;
+  }, [records, fromDate, effectiveToDate, deletePortal, dateRangeValid]);
+
+  const handleRequestDelete = () => {
+    setDeleteMessage('');
+    setDeleteError('');
+    if (!dateRangeValid) {
+      setDeleteError('From Date must be on or before To Date.');
+      return;
+    }
+    setConfirmingDelete(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!onDeleteByDate || !dateRangeValid || deleting) return;
+    setDeleting(true);
+    setDeleteMessage('');
+    setDeleteError('');
+    try {
+      const res = await onDeleteByDate({
+        fromDate,
+        toDate: effectiveToDate,
+        portal: deletePortal === 'all' ? undefined : deletePortal,
+      });
+      setConfirmingDelete(false);
+      const rangeLabel =
+        res.fromDate === res.toDate ? res.fromDate : `${res.fromDate} to ${res.toDate}`;
+      setDeleteMessage(
+        res.deletedCount > 0
+          ? `Deleted ${res.deletedCount} login history record${res.deletedCount === 1 ? '' : 's'} from ${rangeLabel}.`
+          : `No login history records were found between ${rangeLabel}.`
+      );
+    } catch (err) {
+      setConfirmingDelete(false);
+      setDeleteError(
+        err instanceof Error ? err.message : 'Unable to delete login history records.'
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -122,6 +212,149 @@ export function LoginHistoryPanel({
           </p>
         </div>
       </div>
+
+      {/* Custom Date Deletion Panel (Admin Only) */}
+      {onDeleteByDate && (
+        <div className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-5 space-y-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
+              <Calendar className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+              <span>Delete History by Custom Date</span>
+            </div>
+            <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
+              Choose a single date (set From and To to the same day) or a custom range to permanently remove matching login history entries.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+            <div className="space-y-1">
+              <label htmlFor="lh-from-date" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                From Date
+              </label>
+              <input
+                id="lh-from-date"
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setConfirmingDelete(false);
+                  setDeleteMessage('');
+                  setDeleteError('');
+                }}
+                className="w-full px-3 py-2 text-xs font-mono border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] text-[#0D0D0F] dark:text-[#F4F4F5]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="lh-to-date" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                To Date
+              </label>
+              <input
+                id="lh-to-date"
+                type="date"
+                value={toDate}
+                min={fromDate || undefined}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setConfirmingDelete(false);
+                  setDeleteMessage('');
+                  setDeleteError('');
+                }}
+                className="w-full px-3 py-2 text-xs font-mono border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] text-[#0D0D0F] dark:text-[#F4F4F5]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="lh-del-portal" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                Portal Scope
+              </label>
+              <select
+                id="lh-del-portal"
+                value={deletePortal}
+                onChange={(e) => {
+                  setDeletePortal(e.target.value as 'all' | PortalType);
+                  setConfirmingDelete(false);
+                }}
+                className="w-full px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] text-[#0D0D0F] dark:text-[#F4F4F5]"
+              >
+                <option value="all">All Portals</option>
+                <option value="client">Client Only</option>
+                <option value="photographer">Photographer Only</option>
+              </select>
+            </div>
+
+            <div>
+              {!confirmingDelete ? (
+                <button
+                  type="button"
+                  disabled={!dateRangeValid || deleting}
+                  onClick={handleRequestDelete}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-red-700 dark:text-red-300 bg-white dark:bg-[#141417] border border-red-300 dark:border-red-900/70 rounded-md hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Delete ({matchingDeleteCount})
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleConfirmDelete}
+                    className="flex-1 px-3 py-2 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {deleting ? 'Deleting...' : 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => setConfirmingDelete(false)}
+                    className="px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] border border-[#D4D4D8] dark:border-[#3F3F46] bg-white dark:bg-[#141417] rounded-md hover:text-[#0D0D0F] dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {confirmingDelete && dateRangeValid && (
+            <p className="text-xs text-red-700 dark:text-red-300">
+              Confirm permanent deletion of{' '}
+              <span className="font-mono font-semibold">{matchingDeleteCount}</span> matching record
+              {matchingDeleteCount === 1 ? '' : 's'} from{' '}
+              <span className="font-mono">{fromDate}</span>
+              {effectiveToDate !== fromDate && (
+                <>
+                  {' '}to <span className="font-mono">{effectiveToDate}</span>
+                </>
+              )}
+              {deletePortal !== 'all' ? ` (${deletePortal} portal)` : ''}?
+            </p>
+          )}
+
+          {!dateRangeValid && (
+            <p className="text-xs text-red-700 dark:text-red-300">
+              Please ensure From Date is on or before To Date.
+            </p>
+          )}
+          {deleteMessage && (
+            <p
+              role="status"
+              className="text-xs text-[#1E40AF] dark:text-[#93C5FD] bg-[#EFF6FF] dark:bg-[#172554]/50 border border-[#BFDBFE] dark:border-[#1E40AF]/60 rounded-md px-3 py-2"
+            >
+              {deleteMessage}
+            </p>
+          )}
+          {deleteError && (
+            <p
+              role="alert"
+              className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 rounded-md px-3 py-2"
+            >
+              {deleteError}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -191,7 +424,7 @@ export function LoginHistoryPanel({
             No login events match this filter
           </p>
           <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
-            Every sign-in, portal switch, and logout is recorded automatically.
+            Every sign-in, failed attempt, and logout is recorded automatically.
           </p>
         </div>
       ) : (

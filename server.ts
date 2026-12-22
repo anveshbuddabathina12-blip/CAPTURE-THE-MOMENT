@@ -21,6 +21,7 @@ import {
   PHOTOGRAPHY_PACKAGES,
   handleCreateBooking,
   handleDeleteBooking,
+  handleDeleteLoginHistoryByDate,
   handleDeletePhoto,
   handleForgotPassword,
   handleGetArchitectureSummary,
@@ -204,8 +205,30 @@ app.get('/api/auth/login-history', requireAuth, async (req: AuthenticatedRequest
     const rawPortal = String(req.query.portal || '').toLowerCase();
     const portal =
       rawPortal === 'client' || rawPortal === 'photographer' ? rawPortal : undefined;
+    const rawStatus = String(req.query.status || '').toLowerCase();
+    const status =
+      rawStatus === 'success' || rawStatus === 'failed' ? rawStatus : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
-    const result = await handleGetMyLoginHistory(req.user!, { portal, limit });
+    const result = await handleGetMyLoginHistory(req.user!, { portal, status, limit });
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/auth/login-history', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleDeleteLoginHistoryByDate(req.user!, {
+      fromDate: typeof req.body?.fromDate === 'string' ? req.body.fromDate : String(req.query.fromDate || ''),
+      toDate: typeof req.body?.toDate === 'string' ? req.body.toDate : String(req.query.toDate || ''),
+      portal: typeof req.body?.portal === 'string' ? req.body.portal : String(req.query.portal || ''),
+      tzOffsetMinutes:
+        typeof req.body?.tzOffsetMinutes === 'number'
+          ? req.body.tzOffsetMinutes
+          : req.query.tzOffsetMinutes !== undefined
+            ? Number(req.query.tzOffsetMinutes)
+            : undefined,
+    });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);
@@ -554,6 +577,29 @@ app.get('/api/studio/login-history', requirePhotographer, async (req: Authentica
       rawStatus === 'success' || rawStatus === 'failed' ? rawStatus : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
     const result = await handleStudioLoginHistory(req.user!, { portal, status, limit });
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/studio/login-history', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleDeleteLoginHistoryByDate(
+      req.user!,
+      {
+        fromDate: typeof req.body?.fromDate === 'string' ? req.body.fromDate : String(req.query.fromDate || ''),
+        toDate: typeof req.body?.toDate === 'string' ? req.body.toDate : String(req.query.toDate || ''),
+        portal: typeof req.body?.portal === 'string' ? req.body.portal : String(req.query.portal || ''),
+        tzOffsetMinutes:
+          typeof req.body?.tzOffsetMinutes === 'number'
+            ? req.body.tzOffsetMinutes
+            : req.query.tzOffsetMinutes !== undefined
+              ? Number(req.query.tzOffsetMinutes)
+              : undefined,
+      },
+      true
+    );
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);

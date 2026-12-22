@@ -36,6 +36,7 @@ export interface PublicUser {
   role: PortalRole;
   roles: PortalRole[];
   activePortal: PortalRole;
+  canManageLoginHistory: boolean;
   authProvider?: AuthProvider;
   studioSpecialty?: string;
   studioCity?: string;

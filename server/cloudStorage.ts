@@ -563,6 +563,52 @@ export async function dbListAllLoginHistory(options?: {
     .slice(0, max);
 }
 
+export async function dbDeleteLoginHistoryByDateRange(
+  fromIso: string,
+  toIso: string,
+  portal?: 'client' | 'photographer'
+): Promise<number> {
+  const fromMs = Date.parse(fromIso);
+  const toMs = Date.parse(toIso);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
+    throw new Error('Invalid date range.');
+  }
+
+  const matchesRange = (item: LoginHistoryRecord): boolean => {
+    if (portal && item.portal !== portal) return false;
+    const ts = Date.parse(item.timestamp);
+    return Number.isFinite(ts) && ts >= fromMs && ts <= toMs;
+  };
+
+  if (dynamoDocClient && isLiveDynamoConfigured && process.env.DYNAMODB_LOGIN_HISTORY_TABLE?.trim()) {
+    const res = await dynamoDocClient.send(
+      new ScanCommand({
+        TableName: awsConfig.loginHistoryTable,
+      })
+    );
+    const items = (res.Items as LoginHistoryRecord[] | undefined) ?? [];
+    const toDelete = items.filter(matchesRange);
+    for (const item of toDelete) {
+      await dynamoDocClient.send(
+        new DeleteCommand({
+          TableName: awsConfig.loginHistoryTable,
+          Key: { id: item.id },
+        })
+      );
+    }
+    return toDelete.length;
+  }
+
+  const db = readLocalDb();
+  const before = db.loginHistory.length;
+  db.loginHistory = db.loginHistory.filter((item) => !matchesRange(item));
+  const deletedCount = before - db.loginHistory.length;
+  if (deletedCount > 0) {
+    writeLocalDb(db);
+  }
+  return deletedCount;
+}
+
 // Bookings
 export async function dbCreateBooking(booking: BookingRecord): Promise<void> {
   if (dynamoDocClient && isLiveDynamoConfigured) {
