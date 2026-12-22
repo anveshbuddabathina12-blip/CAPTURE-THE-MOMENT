@@ -3,7 +3,10 @@ import type {
   BookingRecord,
   PhotoItem,
   PhotographyPackage,
+  PortalStatus,
+  PortalType,
   PublicUser,
+  StudioOverview,
 } from '../types';
 
 async function requestJson<T>(
@@ -31,18 +34,23 @@ export const api = {
   getPackages: () =>
     requestJson<{ packages: PhotographyPackage[] }>('/api/packages'),
 
+  getPortalStatus: () =>
+    requestJson<PortalStatus>('/api/auth/portal-status'),
+
   register: (payload: {
     fullName: string;
     email: string;
     phone?: string;
     password: string;
+    role: PortalType;
+    accessCode?: string;
   }) =>
     requestJson<{ user: PublicUser; token: string; expiresAt: string }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  login: (payload: { email: string; password: string }) =>
+  login: (payload: { email: string; password: string; portal: PortalType }) =>
     requestJson<{ user: PublicUser; token: string; expiresAt: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -127,6 +135,32 @@ export const api = {
 
   getArchitecture: (token: string) =>
     requestJson<ArchitectureSummary>('/api/cloud/architecture', {}, token),
+
+  getStudioOverview: (token: string) =>
+    requestJson<StudioOverview>('/api/studio/overview', {}, token),
+
+  studioUpdateBookingStatus: (
+    token: string,
+    bookingId: string,
+    status: BookingRecord['status']
+  ) =>
+    requestJson<{ booking: BookingRecord }>(
+      `/api/studio/bookings/${encodeURIComponent(bookingId)}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+      token
+    ),
+
+  studioDeliverPhotos: (token: string, clientId: string, formData: FormData) =>
+    requestJson<{
+      photos: PhotoItem[];
+      client: PublicUser;
+      rejected: { filename: string; reason: string }[];
+      lambdaRequestId: string;
+    }>(
+      `/api/studio/clients/${encodeURIComponent(clientId)}/deliver`,
+      { method: 'POST', body: formData },
+      token
+    ),
 };
 
 export function formatBytes(bytes: number): string {
@@ -137,12 +171,15 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function formatCurrency(usd: number): string {
-  return new Intl.NumberFormat('en-US', {
+export const USDT_TO_INR_RATE = 92.5;
+
+export function formatCurrency(amountUsdOrUsdt: number): string {
+  const inr = Math.round(amountUsdOrUsdt * USDT_TO_INR_RATE);
+  return new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency: 'USD',
+    currency: 'INR',
     maximumFractionDigits: 0,
-  }).format(usd);
+  }).format(inr);
 }
 
 export function formatReadableDate(isoDate: string): string {

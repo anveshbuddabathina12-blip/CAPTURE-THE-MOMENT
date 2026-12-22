@@ -17,10 +17,14 @@ import {
   handleDeletePhoto,
   handleGetArchitectureSummary,
   handleGetPhotoSignedUrl,
+  handleGetPortalStatus,
   handleListBookings,
   handleListPhotos,
   handleLogin,
   handleRegister,
+  handleStudioDeliverPhotos,
+  handleStudioOverview,
+  handleStudioUpdateBookingStatus,
   handleUpdateBookingStatus,
   handleUploadPhotos,
 } from './server/lambdaHandlers.ts';
@@ -73,9 +77,37 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
   }
 }
 
+async function requirePhotographer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const user = await authenticateBearerToken(req.headers.authorization);
+    if (!user) {
+      res.status(401).json({ error: 'Please sign in to the Photographer Studio Portal.' });
+      return;
+    }
+    if (user.role !== 'photographer') {
+      res.status(403).json({ error: 'Photographer portal access required.' });
+      return;
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Public packages catalog
 app.get('/api/packages', (_req, res) => {
   res.json({ packages: PHOTOGRAPHY_PACKAGES });
+});
+
+// Public portal setup status (no secrets exposed)
+app.get('/api/auth/portal-status', async (_req, res, next) => {
+  try {
+    const result = await handleGetPortalStatus();
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Authentication routes
@@ -215,6 +247,62 @@ app.get('/api/cloud/architecture', requireAuth, async (req: AuthenticatedRequest
     next(err);
   }
 });
+
+// Photographer Studio Portal routes (role: photographer only)
+app.get('/api/studio/overview', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleStudioOverview(req.user!);
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/studio/bookings/:id', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleStudioUpdateBookingStatus(
+      req.user!,
+      String(req.params.id),
+      req.body?.status
+    );
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post(
+  '/api/studio/clients/:clientId/deliver',
+  requirePhotographer,
+  (req, res, next) => {
+    upload.array('photos', 10)(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ error: err.message || 'Delivery upload failed.' });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const files = (req.files as Express.Multer.File[]) || [];
+      const result = await handleStudioDeliverPhotos(
+        req.user!,
+        String(req.params.clientId),
+        files,
+        {
+          eventTitle: String(req.body?.eventTitle || ''),
+          category: String(req.body?.category || ''),
+          captureDate: String(req.body?.captureDate || ''),
+          cameraNote: String(req.body?.cameraNote || ''),
+        }
+      );
+      res.status(result.statusCode).json(result.body);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 // Signed S3 object delivery route (verified via expiring HMAC signature)
 app.get('/api/s3/object', (req, res) => {

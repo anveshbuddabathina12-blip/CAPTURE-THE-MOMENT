@@ -8,14 +8,6 @@ interface HeaderProps {
   onNavigate: (route: AppRoute) => void;
 }
 
-const NAV_ITEMS: { label: string; route: AppRoute }[] = [
-  { label: 'Portfolio', route: 'home' },
-  { label: 'Packages', route: 'packages' },
-  { label: 'Book', route: 'book' },
-  { label: 'Architecture', route: 'architecture' },
-  { label: 'Dashboard', route: 'dashboard' },
-];
-
 export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -23,6 +15,24 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
     setMobileOpen(false);
     onNavigate(route);
   };
+
+  const accountRoute: AppRoute = user?.role === 'photographer' ? 'studio' : 'dashboard';
+  const accountLabel = user
+    ? user.role === 'photographer'
+      ? 'Studio Portal'
+      : 'My Account'
+    : 'Sign In';
+
+  const navItems: { label: string; route: AppRoute }[] = [
+    { label: 'Portfolio', route: 'home' },
+    { label: 'Packages', route: 'packages' },
+    { label: 'Book', route: 'book' },
+    { label: 'Architecture', route: 'architecture' },
+    {
+      label: user?.role === 'photographer' ? 'Studio' : 'Dashboard',
+      route: accountRoute,
+    },
+  ];
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#E4E4E7]">
@@ -41,7 +51,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active =
               currentRoute === item.route ||
               (item.route === 'book' && currentRoute === 'confirmation');
@@ -67,10 +77,10 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
         <div className="hidden md:flex items-center shrink-0">
           <button
             type="button"
-            onClick={() => go(user ? 'dashboard' : 'auth')}
+            onClick={() => go(user ? accountRoute : 'auth')}
             className="px-4 py-2 text-xs font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] focus-visible:ring-offset-2"
           >
-            {user ? 'My Account' : 'Sign In'}
+            {accountLabel}
           </button>
         </div>
 
@@ -89,7 +99,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
       {/* Mobile navigation drawer */}
       {mobileOpen && (
         <div className="md:hidden bg-white border-t border-[#E4E4E7] px-6 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <button
               key={item.route}
               type="button"
@@ -104,10 +114,10 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
           <div className="pt-3 mt-2 border-t border-[#E4E4E7]">
             <button
               type="button"
-              onClick={() => go(user ? 'dashboard' : 'auth')}
+              onClick={() => go(user ? accountRoute : 'auth')}
               className="w-full py-2.5 px-4 text-sm font-medium text-white bg-[#0D0D0F] rounded-md hover:bg-[#1D4ED8] transition-colors"
             >
-              {user ? 'My Account' : 'Sign In'}
+              {accountLabel}
             </button>
           </div>
         </div>

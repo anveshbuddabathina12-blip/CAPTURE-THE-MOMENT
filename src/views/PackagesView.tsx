@@ -28,6 +28,9 @@ export function PackagesView({ packages, onSelectPackage }: PackagesViewProps) {
         <p className="text-base text-[#52525B] leading-relaxed">
           Every collection includes professional color grading, structured Amazon S3 cloud archiving, and expiring signed links so your high-resolution files remain private and ready to download.
         </p>
+        <p className="font-mono text-xs text-[#71717A]">
+          All pricing converted to INR (1 USDT = ₹92.50 reference rate)
+        </p>
       </div>
 
       {/* Category filter buttons */}

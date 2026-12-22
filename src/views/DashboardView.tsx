@@ -588,6 +588,7 @@ export function DashboardView({
                           <p className="font-mono text-[11px] text-[#A1A1AA] truncate">
                             {formatBytes(photo.sizeBytes)}
                             {photo.cameraNote ? ` · ${photo.cameraNote}` : ''}
+                            {photo.deliveredBy ? ` · Delivered by ${photo.deliveredBy}` : ''}
                           </p>
                         </div>
 

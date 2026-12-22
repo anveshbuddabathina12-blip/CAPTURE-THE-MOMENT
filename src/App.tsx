@@ -14,6 +14,7 @@ import { ConfirmationView } from './views/ConfirmationView';
 import { DashboardView } from './views/DashboardView';
 import { HomeView } from './views/HomeView';
 import { PackagesView } from './views/PackagesView';
+import { PhotographerDashboardView } from './views/PhotographerDashboardView';
 import type {
   AppRoute,
   ArchitectureSummary,
@@ -21,7 +22,9 @@ import type {
   DashboardTab,
   PhotoItem,
   PhotographyPackage,
+  PortalType,
   PublicUser,
+  StudioOverview,
 } from './types';
 
 export default function App() {
@@ -33,12 +36,14 @@ export default function App() {
   // Auth session stored strictly in React memory (never localStorage/sessionStorage)
   const [user, setUser] = useState<PublicUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [requestedPortal, setRequestedPortal] = useState<PortalType | null>(null);
   const [authContextMessage, setAuthContextMessage] = useState<string>('');
-  const [postAuthRoute, setPostAuthRoute] = useState<AppRoute>('dashboard');
+  const [postAuthRoute, setPostAuthRoute] = useState<AppRoute | null>(null);
 
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [architecture, setArchitecture] = useState<ArchitectureSummary | null>(null);
+  const [studio, setStudio] = useState<StudioOverview | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
 
@@ -56,7 +61,7 @@ export default function App() {
       });
   }, []);
 
-  const loadWorkspace = useCallback(async (activeToken: string) => {
+  const loadClientWorkspace = useCallback(async (activeToken: string) => {
     setWorkspaceLoading(true);
     try {
       const [bkgRes, phoRes, archRes] = await Promise.all([
@@ -74,14 +79,78 @@ export default function App() {
     }
   }, []);
 
+  const loadStudioWorkspace = useCallback(async (activeToken: string) => {
+    setWorkspaceLoading(true);
+    try {
+      const [studioRes, archRes] = await Promise.all([
+        api.getStudioOverview(activeToken),
+        api.getArchitecture(activeToken),
+      ]);
+      setStudio(studioRes);
+      setArchitecture(archRes);
+    } catch {
+      // Errors surfaced inline within studio actions
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, []);
+
+  const openPortal = (portal: PortalType) => {
+    setAuthContextMessage('');
+    if (user) {
+      if (user.role === 'photographer' && portal === 'photographer') {
+        setRoute('studio');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (user.role === 'client' && portal === 'client') {
+        setRoute('dashboard');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+    setRequestedPortal(portal);
+    setPostAuthRoute(portal === 'photographer' ? 'studio' : 'dashboard');
+    setRoute('auth');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const navigate = (nextRoute: AppRoute) => {
     setAuthContextMessage('');
-    if (nextRoute === 'dashboard' && !user) {
-      setPostAuthRoute('dashboard');
-      setAuthContextMessage('Sign in or register to view your bookings and private photo gallery.');
-      setRoute('auth');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
+    if (nextRoute === 'auth') {
+      setRequestedPortal(null);
+      setPostAuthRoute(null);
+    }
+    if (nextRoute === 'dashboard') {
+      if (!user) {
+        setRequestedPortal('client');
+        setPostAuthRoute('dashboard');
+        setAuthContextMessage('Sign in or register to view your bookings and private photo gallery.');
+        setRoute('auth');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (user.role === 'photographer') {
+        setRoute('studio');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+    if (nextRoute === 'studio') {
+      if (!user) {
+        setRequestedPortal('photographer');
+        setPostAuthRoute('studio');
+        setRoute('auth');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (user.role !== 'photographer') {
+        setRequestedPortal('photographer');
+        setAuthContextMessage('Sign in with a Photographer Studio account to access studio tools.');
+        setRoute('auth');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
     }
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -96,9 +165,16 @@ export default function App() {
     setUser(nextUser);
     setToken(nextToken);
     setAuthContextMessage('');
-    await loadWorkspace(nextToken);
-    setRoute(postAuthRoute);
-    setPostAuthRoute('dashboard');
+    setRequestedPortal(null);
+
+    if (nextUser.role === 'photographer') {
+      await loadStudioWorkspace(nextToken);
+      setRoute('studio');
+    } else {
+      await loadClientWorkspace(nextToken);
+      setRoute(postAuthRoute === 'book' ? 'book' : 'dashboard');
+    }
+    setPostAuthRoute(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -106,8 +182,10 @@ export default function App() {
     await api.logout(token);
     setUser(null);
     setToken(null);
+    setRequestedPortal(null);
     setBookings([]);
     setPhotos([]);
+    setStudio(null);
     setArchitecture(null);
     setConfirmedBooking(null);
     setRoute('home');
@@ -185,6 +263,7 @@ export default function App() {
             user={user}
             token={token}
             onRequireAuth={(msg) => {
+              setRequestedPortal('client');
               setPostAuthRoute('book');
               setAuthContextMessage(msg);
               setRoute('auth');
@@ -207,13 +286,14 @@ export default function App() {
 
         {route === 'auth' && (
           <AuthView
+            initialPortal={requestedPortal}
             initialMode={authContextMessage.includes('register') ? 'register' : 'login'}
             contextMessage={authContextMessage}
             onAuthenticated={handleAuthenticated}
           />
         )}
 
-        {route === 'dashboard' && user && token && (
+        {route === 'dashboard' && user && token && user.role === 'client' && (
           <DashboardView
             user={user}
             token={token}
@@ -238,6 +318,17 @@ export default function App() {
           />
         )}
 
+        {route === 'studio' && user && token && user.role === 'photographer' && (
+          <PhotographerDashboardView
+            user={user}
+            token={token}
+            studio={studio}
+            loading={workspaceLoading}
+            onRefresh={() => loadStudioWorkspace(token)}
+            onSignOut={handleSignOut}
+          />
+        )}
+
         {route === 'architecture' && (
           <ArchitectureView
             user={user}
@@ -247,7 +338,7 @@ export default function App() {
         )}
       </main>
 
-      <Footer onNavigate={navigate} />
+      <Footer onNavigate={navigate} onOpenPortal={openPortal} />
     </div>
   );
 }

@@ -562,6 +562,91 @@ export async function dbDeletePhoto(photoId: string, userId: string): Promise<Ph
   return existing;
 }
 
+export async function dbListAllUsers(): Promise<StoredUser[]> {
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    const res = await dynamoDocClient.send(
+      new ScanCommand({
+        TableName: awsConfig.usersTable,
+      })
+    );
+    return ((res.Items as StoredUser[] | undefined) ?? []).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+
+  const db = readLocalDb();
+  return [...db.users].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function dbCountPhotographers(): Promise<number> {
+  const users = await dbListAllUsers();
+  return users.filter((u) => u.role === 'photographer').length;
+}
+
+export async function dbListAllBookings(): Promise<BookingRecord[]> {
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    const res = await dynamoDocClient.send(
+      new ScanCommand({
+        TableName: awsConfig.bookingsTable,
+      })
+    );
+    return ((res.Items as BookingRecord[] | undefined) ?? []).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+
+  const db = readLocalDb();
+  return [...db.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function dbStudioUpdateBookingStatus(
+  bookingId: string,
+  status: BookingRecord['status']
+): Promise<BookingRecord | null> {
+  const existing = await dbGetBookingById(bookingId);
+  if (!existing) return null;
+
+  const updatedAt = new Date().toISOString();
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    await dynamoDocClient.send(
+      new UpdateCommand({
+        TableName: awsConfig.bookingsTable,
+        Key: { id: bookingId },
+        UpdateExpression: 'SET #st = :status, updatedAt = :updatedAt',
+        ExpressionAttributeNames: { '#st': 'status' },
+        ExpressionAttributeValues: {
+          ':status': status,
+          ':updatedAt': updatedAt,
+        },
+      })
+    );
+    return { ...existing, status, updatedAt };
+  }
+
+  const db = readLocalDb();
+  const idx = db.bookings.findIndex((b) => b.id === bookingId);
+  if (idx === -1) return null;
+  db.bookings[idx] = { ...db.bookings[idx], status, updatedAt };
+  writeLocalDb(db);
+  return db.bookings[idx];
+}
+
+export async function dbListAllPhotos(): Promise<PhotoRecord[]> {
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    const res = await dynamoDocClient.send(
+      new ScanCommand({
+        TableName: awsConfig.photosTable,
+      })
+    );
+    return ((res.Items as PhotoRecord[] | undefined) ?? []).sort((a, b) =>
+      b.uploadedAt.localeCompare(a.uploadedAt)
+    );
+  }
+
+  const db = readLocalDb();
+  return [...db.photos].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+}
+
 export async function getUserCloudCounts(userId: string) {
   const [bookings, photos] = await Promise.all([
     dbListBookingsByUser(userId),

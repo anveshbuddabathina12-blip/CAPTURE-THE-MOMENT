@@ -293,11 +293,16 @@ export function BookingView({
             </p>
           </div>
 
-          <div className="border-t border-[#E4E4E7] pt-5 flex items-baseline justify-between">
-            <span className="text-sm font-medium text-[#0D0D0F]">Estimated Total</span>
-            <span className="font-mono text-2xl font-medium text-[#0D0D0F] tabular-nums">
-              {formatCurrency(selectedPackage?.priceUsd || 0)}
-            </span>
+          <div className="border-t border-[#E4E4E7] pt-5 space-y-1.5">
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm font-medium text-[#0D0D0F]">Estimated Total</span>
+              <span className="font-mono text-2xl font-medium text-[#0D0D0F] tabular-nums">
+                {formatCurrency(selectedPackage?.priceUsd || 0)}
+              </span>
+            </div>
+            <p className="font-mono text-[11px] text-[#71717A] text-right">
+              Converted at 1 USDT = ₹92.50
+            </p>
           </div>
 
           <div className="flex items-start gap-2.5 text-xs text-[#52525B] leading-relaxed">

@@ -55,6 +55,7 @@ export interface PhotoRecord {
   s3Bucket: string;
   s3Key: string;
   cameraNote: string;
+  deliveredBy?: string;
   uploadedAt: string;
 }
 

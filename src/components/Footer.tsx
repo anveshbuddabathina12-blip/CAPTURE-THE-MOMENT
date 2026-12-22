@@ -1,10 +1,11 @@
-import type { AppRoute } from '../types';
+import type { AppRoute, PortalType } from '../types';
 
 interface FooterProps {
   onNavigate: (route: AppRoute) => void;
+  onOpenPortal: (portal: PortalType) => void;
 }
 
-export function Footer({ onNavigate }: FooterProps) {
+export function Footer({ onNavigate, onOpenPortal }: FooterProps) {
   return (
     <footer className="border-t border-[#E4E4E7] bg-[#F7F7F8] mt-24">
       <div className="max-w-[1280px] mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-3 gap-10">
@@ -60,24 +61,24 @@ export function Footer({ onNavigate }: FooterProps) {
         </div>
 
         <div className="space-y-3">
-          <p className="text-xs font-medium text-[#71717A]">Client Access</p>
+          <p className="text-xs font-medium text-[#71717A]">Portals</p>
           <ul className="space-y-2 text-sm text-[#52525B]">
             <li>
               <button
                 type="button"
-                onClick={() => onNavigate('dashboard')}
+                onClick={() => onOpenPortal('client')}
                 className="hover:text-[#0D0D0F] transition-colors cursor-pointer"
               >
-                Client Dashboard &amp; Gallery
+                Client Portal Login
               </button>
             </li>
             <li>
               <button
                 type="button"
-                onClick={() => onNavigate('auth')}
+                onClick={() => onOpenPortal('photographer')}
                 className="hover:text-[#0D0D0F] transition-colors cursor-pointer"
               >
-                Sign In or Register
+                Photographer Studio Portal
               </button>
             </li>
             <li className="text-[#71717A] pt-1">bookings@capturingmoments.studio</li>

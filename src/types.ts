@@ -5,9 +5,44 @@ export type AppRoute =
   | 'confirmation'
   | 'auth'
   | 'dashboard'
+  | 'studio'
   | 'architecture';
 
+export type PortalType = 'client' | 'photographer';
+
 export type DashboardTab = 'overview' | 'bookings' | 'gallery' | 'cloud';
+
+export type StudioTab = 'overview' | 'bookings' | 'deliver' | 'clients';
+
+export interface PortalStatus {
+  hasPhotographerAccount: boolean;
+  requiresAccessCode: boolean;
+  firstRunOpen: boolean;
+}
+
+export interface StudioClientSummary extends PublicUser {
+  bookingCount: number;
+  photoCount: number;
+  totalBytes: number;
+}
+
+export interface StudioOverview {
+  mode: 'aws-live' | 'local-adapter';
+  region: string;
+  s3Bucket: string;
+  stats: {
+    clientCount: number;
+    bookingCount: number;
+    upcomingCount: number;
+    photoCount: number;
+    totalBytes: number;
+    totalRevenueUsd: number;
+  };
+  clients: StudioClientSummary[];
+  bookings: BookingRecord[];
+  photos: PhotoItem[];
+  lambdaRequestId: string;
+}
 
 export interface PublicUser {
   id: string;
@@ -65,6 +100,7 @@ export interface PhotoItem {
   s3Bucket: string;
   s3Key: string;
   cameraNote: string;
+  deliveredBy?: string;
   uploadedAt: string;
   signedUrl: string;
   downloadUrl: string;
