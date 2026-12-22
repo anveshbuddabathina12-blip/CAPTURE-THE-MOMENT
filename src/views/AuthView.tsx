@@ -264,7 +264,7 @@ export function AuthView({
             Choose your sign-in portal
           </h1>
           <p className="text-base text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-            Use the same email and password to sign in to either the Client Portal or the Photographer Studio Portal. You can switch portals anytime, and every sign-in is saved in your Login History.
+            Use the same email and password to sign in to either the Client Portal or the Photographer Studio Portal. Every sign-in is saved in your Login History.
           </p>
           {contextMessage && (
             <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] pt-1">{contextMessage}</p>
@@ -435,7 +435,7 @@ export function AuthView({
                 }`}
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                {mode === 'forgot' || mode === 'reset' ? 'Back to sign in' : 'Switch portal'}
+                {mode === 'forgot' || mode === 'reset' ? 'Back to sign in' : 'All portals'}
               </button>
               <span
                 className={`inline-flex items-center gap-1.5 text-xs font-medium ${

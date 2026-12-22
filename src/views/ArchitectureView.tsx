@@ -11,7 +11,6 @@ interface ArchitectureViewProps {
 const LAMBDA_CATALOG = [
   { name: 'capturing-moments-auth-register', route: 'POST /api/auth/register', services: 'DynamoDB Users' },
   { name: 'capturing-moments-auth-login', route: 'POST /api/auth/login', services: 'DynamoDB Users + LoginHistory' },
-  { name: 'capturing-moments-portal-switch', route: 'POST /api/auth/switch-portal', services: 'DynamoDB Sessions + LoginHistory' },
   { name: 'capturing-moments-login-history', route: 'GET /api/auth/login-history', services: 'DynamoDB LoginHistory' },
   { name: 'capturing-moments-booking-create', route: 'POST /api/bookings', services: 'DynamoDB Bookings' },
   { name: 'capturing-moments-booking-list', route: 'GET /api/bookings', services: 'DynamoDB Bookings' },

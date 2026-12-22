@@ -39,7 +39,6 @@ import {
   handleStudioLoginHistory,
   handleStudioOverview,
   handleStudioUpdateBookingStatus,
-  handleSwitchPortal,
   handleUpdateBookingStatus,
   handleUpdatePhotographerProfile,
   handleUploadPhotos,
@@ -198,23 +197,6 @@ app.post('/api/auth/logout', async (req, res) => {
     }
   }
   res.json({ signedOut: true });
-});
-
-app.post('/api/auth/switch-portal', requireAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const auth = req.headers.authorization || '';
-    const currentToken = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : '';
-    const clientMeta = extractRequestClientMeta(req.headers, req.ip);
-    const result = await handleSwitchPortal(
-      req.user!,
-      currentToken,
-      String(req.body?.portal || ''),
-      clientMeta
-    );
-    res.status(result.statusCode).json(result.body);
-  } catch (err) {
-    next(err);
-  }
 });
 
 app.get('/api/auth/login-history', requireAuth, async (req: AuthenticatedRequest, res, next) => {

@@ -63,7 +63,6 @@ export default function App() {
   const [loginHistory, setLoginHistory] = useState<LoginHistoryRecord[]>([]);
   const [studioLoginHistory, setStudioLoginHistory] = useState<LoginHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [switchingPortal, setSwitchingPortal] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
 
@@ -162,43 +161,11 @@ export default function App() {
     }
   }, []);
 
-  const handleSwitchPortal = useCallback(
-    async (targetPortal: PortalType) => {
-      if (!token || switchingPortal) return;
-      setSwitchingPortal(true);
-      try {
-        const res = await api.switchPortal(token, targetPortal);
-        setUser(res.user);
-        setToken(res.token);
-        if (targetPortal === 'photographer') {
-          await loadStudioWorkspace(res.token);
-          loadPhotographers();
-          setRoute('studio');
-        } else {
-          await loadClientWorkspace(res.token);
-          setRoute('dashboard');
-        }
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } catch {
-        setRequestedPortal(targetPortal);
-        setPostAuthRoute(targetPortal === 'photographer' ? 'studio' : 'dashboard');
-        setRoute('auth');
-      } finally {
-        setSwitchingPortal(false);
-      }
-    },
-    [token, switchingPortal, loadClientWorkspace, loadStudioWorkspace, loadPhotographers]
-  );
-
   const openPortal = (portal: PortalType) => {
     setAuthContextMessage('');
-    if (user && token) {
-      if (user.role === portal) {
-        setRoute(portal === 'photographer' ? 'studio' : 'dashboard');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      void handleSwitchPortal(portal);
+    if (user && token && user.role === portal) {
+      setRoute(portal === 'photographer' ? 'studio' : 'dashboard');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     setRequestedPortal(portal);
@@ -223,7 +190,8 @@ export default function App() {
         return;
       }
       if (user.role === 'photographer') {
-        void handleSwitchPortal('client');
+        setRoute('studio');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
     }
@@ -236,7 +204,11 @@ export default function App() {
         return;
       }
       if (user.role !== 'photographer') {
-        void handleSwitchPortal('photographer');
+        setRequestedPortal('photographer');
+        setPostAuthRoute('studio');
+        setAuthContextMessage('Sign in to the Photographer Studio Portal with your email and password.');
+        setRoute('auth');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
     }
@@ -424,11 +396,9 @@ export default function App() {
             architecture={architecture}
             loginHistory={loginHistory}
             historyLoading={historyLoading}
-            switchingPortal={switchingPortal}
             loading={workspaceLoading}
             onChangeTab={setDashboardTab}
             onSignOut={handleSignOut}
-            onSwitchToStudio={() => void handleSwitchPortal('photographer')}
             onRefreshHistory={() => void loadClientHistory(token)}
             onBookNew={() => navigate('book')}
             onInspectConfirmation={(booking) => {
@@ -452,11 +422,9 @@ export default function App() {
             studio={studio}
             loginHistory={studioLoginHistory}
             historyLoading={historyLoading}
-            switchingPortal={switchingPortal}
             loading={workspaceLoading}
             onRefresh={() => loadStudioWorkspace(token)}
             onRefreshHistory={() => void loadStudioHistory(token)}
-            onSwitchToClient={() => void handleSwitchPortal('client')}
             onProfileUpdated={(updatedUser) => {
               setUser(updatedUser);
               loadPhotographers();

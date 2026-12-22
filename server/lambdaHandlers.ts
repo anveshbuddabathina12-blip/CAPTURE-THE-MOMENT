@@ -41,7 +41,6 @@ import {
   hashPassword,
   hashSessionToken,
   issueSessionToken,
-  revokeSessionToken,
   toPublicUser,
   verifyPassword,
 } from './auth.ts';
@@ -321,54 +320,6 @@ export async function handleLogin(
     statusCode: 200,
     body: {
       user: toPublicUser(user, targetPortal),
-      token: session.token,
-      expiresAt: session.expiresAt,
-      lambdaRequestId: ctx.requestId,
-    },
-    ctx,
-  };
-}
-
-// Lambda: switchPortal (switches active session between Client & Photographer without re-login)
-export async function handleSwitchPortal(
-  currentUser: PublicUser,
-  currentToken: string,
-  targetPortalRaw: string,
-  clientMeta?: RequestClientMeta
-) {
-  const ctx = createLambdaContext('capturing-moments-portal-switch');
-  if (targetPortalRaw !== 'client' && targetPortalRaw !== 'photographer') {
-    return {
-      statusCode: 400,
-      body: { error: 'Please specify a valid target portal (client or photographer).' },
-      ctx,
-    };
-  }
-  const targetPortal: PortalRole = targetPortalRaw;
-  const stored = await dbFindUserById(currentUser.id);
-  if (!stored) {
-    return { statusCode: 404, body: { error: 'Account was not found.' }, ctx };
-  }
-
-  if (currentToken) {
-    revokeSessionToken(currentToken);
-  }
-  const session = issueSessionToken(stored.id, targetPortal);
-  await recordLoginEvent({
-    userId: stored.id,
-    email: stored.email,
-    fullName: stored.fullName,
-    portal: targetPortal,
-    method: stored.authProvider || 'password',
-    eventType: 'portal_switch',
-    status: 'success',
-    clientMeta,
-  });
-
-  return {
-    statusCode: 200,
-    body: {
-      user: toPublicUser(stored, targetPortal),
       token: session.token,
       expiresAt: session.expiresAt,
       lambdaRequestId: ctx.requestId,
@@ -1189,7 +1140,6 @@ export async function handleGetArchitectureSummary(user: PublicUser) {
       lambdaFunctions: [
         { name: 'capturing-moments-auth-register', route: 'POST /api/auth/register', services: 'DynamoDB' },
         { name: 'capturing-moments-auth-login', route: 'POST /api/auth/login', services: 'DynamoDB + LoginHistory' },
-        { name: 'capturing-moments-portal-switch', route: 'POST /api/auth/switch-portal', services: 'DynamoDB + LoginHistory' },
         { name: 'capturing-moments-login-history', route: 'GET /api/auth/login-history', services: 'DynamoDB LoginHistory' },
         { name: 'capturing-moments-auth-forgot', route: 'POST /api/auth/forgot-password', services: 'DynamoDB' },
         { name: 'capturing-moments-auth-reset', route: 'POST /api/auth/reset-password', services: 'DynamoDB' },

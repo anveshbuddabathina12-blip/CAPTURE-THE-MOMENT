@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowRightLeft,
   CalendarPlus,
   Download,
   FolderOpen,
@@ -32,11 +31,9 @@ interface DashboardViewProps {
   architecture: ArchitectureSummary | null;
   loginHistory: LoginHistoryRecord[];
   historyLoading: boolean;
-  switchingPortal: boolean;
   loading: boolean;
   onChangeTab: (tab: DashboardTab) => void;
   onSignOut: () => void;
-  onSwitchToStudio: () => void;
   onRefreshHistory: () => void;
   onBookNew: () => void;
   onInspectConfirmation: (booking: BookingRecord) => void;
@@ -65,11 +62,9 @@ export function DashboardView({
   architecture,
   loginHistory,
   historyLoading,
-  switchingPortal,
   loading,
   onChangeTab,
   onSignOut,
-  onSwitchToStudio,
   onRefreshHistory,
   onBookNew,
   onInspectConfirmation,
@@ -228,15 +223,6 @@ export function DashboardView({
           >
             <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
             Upload Photos
-          </button>
-          <button
-            type="button"
-            disabled={switchingPortal}
-            onClick={onSwitchToStudio}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] border border-[#BFDBFE] dark:border-[#1E40AF]/70 bg-[#EFF6FF] dark:bg-[#172554]/40 rounded-md hover:bg-[#DBEAFE] dark:hover:bg-[#1E3A8A]/50 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            {switchingPortal ? 'Switching...' : 'Studio Portal'}
           </button>
           <button
             type="button"

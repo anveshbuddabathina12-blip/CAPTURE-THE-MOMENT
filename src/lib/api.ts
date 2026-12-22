@@ -70,13 +70,6 @@ export const api = {
       () => ({ signedOut: true })
     ),
 
-  switchPortal: (token: string, portal: PortalType) =>
-    requestJson<{ user: PublicUser; token: string; expiresAt: string }>(
-      '/api/auth/switch-portal',
-      { method: 'POST', body: JSON.stringify({ portal }) },
-      token
-    ),
-
   getLoginHistory: (token: string, params?: { portal?: PortalType; limit?: number }) => {
     const qs = new URLSearchParams();
     if (params?.portal) qs.set('portal', params.portal);
