@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowRightLeft,
   CalendarPlus,
   Download,
   FolderOpen,
@@ -8,6 +9,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { LoginHistoryPanel } from '../components/LoginHistoryPanel';
 import { MultiPhotoUploader } from '../components/MultiPhotoUploader';
 import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import { SmartImage } from '../components/SmartImage';
@@ -16,6 +18,7 @@ import type {
   ArchitectureSummary,
   BookingRecord,
   DashboardTab,
+  LoginHistoryRecord,
   PhotoItem,
   PublicUser,
 } from '../types';
@@ -27,9 +30,14 @@ interface DashboardViewProps {
   bookings: BookingRecord[];
   photos: PhotoItem[];
   architecture: ArchitectureSummary | null;
+  loginHistory: LoginHistoryRecord[];
+  historyLoading: boolean;
+  switchingPortal: boolean;
   loading: boolean;
   onChangeTab: (tab: DashboardTab) => void;
   onSignOut: () => void;
+  onSwitchToStudio: () => void;
+  onRefreshHistory: () => void;
   onBookNew: () => void;
   onInspectConfirmation: (booking: BookingRecord) => void;
   onPhotosAdded: (newPhotos: PhotoItem[]) => void;
@@ -45,6 +53,7 @@ const TABS: { id: DashboardTab; label: string }[] = [
   { id: 'bookings', label: 'My Bookings' },
   { id: 'gallery', label: 'Photo Gallery' },
   { id: 'cloud', label: 'Cloud Storage' },
+  { id: 'history', label: 'Login History' },
 ];
 
 export function DashboardView({
@@ -54,9 +63,14 @@ export function DashboardView({
   bookings,
   photos,
   architecture,
+  loginHistory,
+  historyLoading,
+  switchingPortal,
   loading,
   onChangeTab,
   onSignOut,
+  onSwitchToStudio,
+  onRefreshHistory,
   onBookNew,
   onInspectConfirmation,
   onPhotosAdded,
@@ -217,8 +231,17 @@ export function DashboardView({
           </button>
           <button
             type="button"
+            disabled={switchingPortal}
+            onClick={onSwitchToStudio}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] border border-[#BFDBFE] dark:border-[#1E40AF]/70 bg-[#EFF6FF] dark:bg-[#172554]/40 rounded-md hover:bg-[#DBEAFE] dark:hover:bg-[#1E3A8A]/50 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            {switchingPortal ? 'Switching...' : 'Studio Portal'}
+          </button>
+          <button
+            type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5] transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             Sign Out
@@ -689,6 +712,9 @@ export function DashboardView({
                   <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
                     {architecture?.tables.photos || 'CapturingMoments_Photos'}
                   </p>
+                  <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
+                    {architecture?.tables.loginHistory || 'CapturingMoments_LoginHistory'}
+                  </p>
                 </div>
               </div>
 
@@ -720,6 +746,18 @@ export function DashboardView({
                 )}
               </div>
             </div>
+          )}
+
+          {/* LOGIN HISTORY TAB */}
+          {activeTab === 'history' && (
+            <LoginHistoryPanel
+              records={loginHistory}
+              loading={historyLoading}
+              onRefresh={onRefreshHistory}
+              currentUserId={user.id}
+              heading="Your Login History"
+              description="Every sign-in, portal switch, social login, and logout for your account across both the Client and Photographer portals."
+            />
           )}
         </>
       )}

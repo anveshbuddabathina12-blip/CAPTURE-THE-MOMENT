@@ -1,6 +1,7 @@
 import type {
   ArchitectureSummary,
   BookingRecord,
+  LoginHistoryRecord,
   OAuthProvider,
   OAuthProviderAvailability,
   PaymentMethod,
@@ -68,6 +69,25 @@ export const api = {
     requestJson<{ signedOut: boolean }>('/api/auth/logout', { method: 'POST' }, token).catch(
       () => ({ signedOut: true })
     ),
+
+  switchPortal: (token: string, portal: PortalType) =>
+    requestJson<{ user: PublicUser; token: string; expiresAt: string }>(
+      '/api/auth/switch-portal',
+      { method: 'POST', body: JSON.stringify({ portal }) },
+      token
+    ),
+
+  getLoginHistory: (token: string, params?: { portal?: PortalType; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.portal) qs.set('portal', params.portal);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<{ history: LoginHistoryRecord[]; lambdaRequestId: string }>(
+      `/api/auth/login-history${query}`,
+      {},
+      token
+    );
+  },
 
   forgotPassword: (payload: { email: string; portal: PortalType }) =>
     requestJson<{ requested: boolean; emailDeliveryConfigured: boolean; message: string }>(
@@ -195,6 +215,22 @@ export const api = {
 
   getStudioOverview: (token: string) =>
     requestJson<StudioOverview>('/api/studio/overview', {}, token),
+
+  getStudioLoginHistory: (
+    token: string,
+    params?: { portal?: PortalType; status?: 'success' | 'failed'; limit?: number }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.portal) qs.set('portal', params.portal);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<{ history: LoginHistoryRecord[]; lambdaRequestId: string }>(
+      `/api/studio/login-history${query}`,
+      {},
+      token
+    );
+  },
 
   updateStudioProfile: (
     token: string,

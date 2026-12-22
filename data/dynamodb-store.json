@@ -1,6 +1,28 @@
 {
-  "users": [],
+  "users": [
+    {
+      "id": "usr_65004a6e8f35",
+      "fullName": "Anvesh Buddabathina",
+      "email": "anvesh.buddabathina12@gmail.com",
+      "phone": "",
+      "passwordHash": "1cd4eda9da51b9136c2786110a034268cebe5c2299bb4b3b4b325378af7e217f779baa2195cfc9793ad2db0296a84552246d799216ac79bcd5bb53d812f1e9be",
+      "passwordSalt": "0d735eef1757c882ace35afbcf4d8961",
+      "role": "client",
+      "authProvider": "password",
+      "s3Prefix": "users/usr_65004a6e8f35/",
+      "createdAt": "2026-12-22T15:55:19.652Z"
+    }
+  ],
   "bookings": [],
   "photos": [],
-  "sessions": []
+  "sessions": [
+    {
+      "tokenHash": "2058161f02f499145f42a669e96d8caaa52ce798fd8b6c050c927ee0fbeeb82a",
+      "userId": "usr_65004a6e8f35",
+      "createdAt": "2026-12-22T15:55:19.653Z",
+      "expiresAt": "2026-12-29T15:55:19.653Z"
+    }
+  ],
+  "resetTokens": [],
+  "loginHistory": []
 }

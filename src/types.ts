@@ -17,14 +17,39 @@ export type AuthProvider = 'password' | OAuthProvider;
 
 export type OAuthProviderAvailability = Record<OAuthProvider, boolean>;
 
-export type DashboardTab = 'overview' | 'bookings' | 'gallery' | 'cloud';
+export type DashboardTab = 'overview' | 'bookings' | 'gallery' | 'cloud' | 'history';
 
-export type StudioTab = 'overview' | 'bookings' | 'deliver' | 'clients';
+export type StudioTab = 'overview' | 'bookings' | 'deliver' | 'clients' | 'history';
+
+export type LoginEventType =
+  | 'login'
+  | 'register'
+  | 'oauth'
+  | 'portal_switch'
+  | 'logout'
+  | 'failed_login';
+
+export interface LoginHistoryRecord {
+  id: string;
+  userId: string;
+  email: string;
+  fullName: string;
+  portal: PortalType;
+  method: AuthProvider;
+  eventType: LoginEventType;
+  status: 'success' | 'failed';
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  timestamp: string;
+  reason?: string;
+}
 
 export interface PortalStatus {
   hasPhotographerAccount: boolean;
   requiresAccessCode: boolean;
   firstRunOpen: boolean;
+  dualPortalEnabled?: boolean;
 }
 
 export interface StudioClientSummary extends PublicUser {
@@ -45,6 +70,7 @@ export interface StudioOverview {
     totalBytes: number;
     totalRevenueUsd: number;
     collectedRevenueUsd?: number;
+    loginEventCount?: number;
   };
   clients: StudioClientSummary[];
   bookings: BookingRecord[];
@@ -57,7 +83,9 @@ export interface PublicUser {
   fullName: string;
   email: string;
   phone: string;
-  role: 'client' | 'photographer';
+  role: PortalType;
+  roles?: PortalType[];
+  activePortal?: PortalType;
   authProvider?: AuthProvider;
   studioSpecialty?: string;
   studioCity?: string;
@@ -162,6 +190,7 @@ export interface ArchitectureSummary {
     users: string;
     bookings: string;
     photos: string;
+    loginHistory?: string;
   };
   counts: {
     bookingCount: number;

@@ -1,5 +1,15 @@
 export type AuthProvider = 'password' | 'google' | 'facebook' | 'github';
 
+export type PortalRole = 'client' | 'photographer';
+
+export type LoginEventType =
+  | 'login'
+  | 'register'
+  | 'oauth'
+  | 'portal_switch'
+  | 'logout'
+  | 'failed_login';
+
 export interface StoredUser {
   id: string;
   fullName: string;
@@ -7,7 +17,8 @@ export interface StoredUser {
   phone: string;
   passwordHash: string;
   passwordSalt: string;
-  role: 'client' | 'photographer';
+  role: PortalRole;
+  roles?: PortalRole[];
   authProvider?: AuthProvider;
   studioSpecialty?: string;
   studioCity?: string;
@@ -22,7 +33,9 @@ export interface PublicUser {
   fullName: string;
   email: string;
   phone: string;
-  role: 'client' | 'photographer';
+  role: PortalRole;
+  roles: PortalRole[];
+  activePortal: PortalRole;
   authProvider?: AuthProvider;
   studioSpecialty?: string;
   studioCity?: string;
@@ -30,6 +43,28 @@ export interface PublicUser {
   experienceYears?: number;
   s3Prefix: string;
   createdAt: string;
+}
+
+export interface LoginHistoryRecord {
+  id: string;
+  userId: string;
+  email: string;
+  fullName: string;
+  portal: PortalRole;
+  method: AuthProvider;
+  eventType: LoginEventType;
+  status: 'success' | 'failed';
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  timestamp: string;
+  reason?: string;
+}
+
+export interface RequestClientMeta {
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
 }
 
 export interface PhotographerDirectoryItem {
@@ -112,6 +147,7 @@ export interface PhotoWithSignedUrl extends PhotoRecord {
 export interface SessionRecord {
   tokenHash: string;
   userId: string;
+  activePortal?: PortalRole;
   createdAt: string;
   expiresAt: string;
 }

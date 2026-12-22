@@ -22,6 +22,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type {
   BookingRecord,
+  LoginHistoryRecord,
   PasswordResetRecord,
   PhotoRecord,
   SessionRecord,
@@ -34,6 +35,7 @@ interface LocalDatabaseSchema {
   photos: PhotoRecord[];
   sessions: SessionRecord[];
   resetTokens: PasswordResetRecord[];
+  loginHistory: LoginHistoryRecord[];
 }
 
 const DATA_ROOT = path.resolve(process.cwd(), 'data');
@@ -54,6 +56,7 @@ function ensureLocalStorageDirs(): void {
       photos: [],
       sessions: [],
       resetTokens: [],
+      loginHistory: [],
     };
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), 'utf8');
   }
@@ -67,6 +70,7 @@ export const awsConfig = {
   usersTable: process.env.DYNAMODB_USERS_TABLE?.trim() || 'CapturingMoments_Users',
   bookingsTable: process.env.DYNAMODB_BOOKINGS_TABLE?.trim() || 'CapturingMoments_Bookings',
   photosTable: process.env.DYNAMODB_PHOTOS_TABLE?.trim() || 'CapturingMoments_Photos',
+  loginHistoryTable: process.env.DYNAMODB_LOGIN_HISTORY_TABLE?.trim() || 'CapturingMoments_LoginHistory',
   presignedTtlSeconds: Math.min(
     Math.max(Number(process.env.AWS_PRESIGNED_URL_TTL_SECONDS) || 900, 60),
     3600
@@ -162,9 +166,17 @@ function readLocalDb(): LocalDatabaseSchema {
       photos: Array.isArray(parsed.photos) ? parsed.photos : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       resetTokens: Array.isArray(parsed.resetTokens) ? parsed.resetTokens : [],
+      loginHistory: Array.isArray(parsed.loginHistory) ? parsed.loginHistory : [],
     };
   } catch {
-    return { users: [], bookings: [], photos: [], sessions: [], resetTokens: [] };
+    return {
+      users: [],
+      bookings: [],
+      photos: [],
+      sessions: [],
+      resetTokens: [],
+      loginHistory: [],
+    };
   }
 }
 
@@ -443,7 +455,7 @@ export async function dbUpdatePhotographerProfile(
   }
 ): Promise<StoredUser | null> {
   const existing = await dbFindUserById(userId);
-  if (!existing || existing.role !== 'photographer') return null;
+  if (!existing) return null;
 
   if (dynamoDocClient && isLiveDynamoConfigured) {
     await dynamoDocClient.send(
@@ -452,14 +464,12 @@ export async function dbUpdatePhotographerProfile(
         Key: { id: userId },
         UpdateExpression:
           'SET studioSpecialty = :sp, studioCity = :ct, studioBio = :bio, experienceYears = :exp',
-        ConditionExpression: '#r = :role',
-        ExpressionAttributeNames: { '#r': 'role' },
+        ConditionExpression: 'attribute_exists(id)',
         ExpressionAttributeValues: {
           ':sp': profile.studioSpecialty,
           ':ct': profile.studioCity,
           ':bio': profile.studioBio,
           ':exp': profile.experienceYears,
-          ':role': 'photographer',
         },
       })
     );
@@ -467,11 +477,90 @@ export async function dbUpdatePhotographerProfile(
   }
 
   const db = readLocalDb();
-  const idx = db.users.findIndex((u) => u.id === userId && u.role === 'photographer');
+  const idx = db.users.findIndex((u) => u.id === userId);
   if (idx === -1) return null;
   db.users[idx] = { ...db.users[idx], ...profile };
   writeLocalDb(db);
   return db.users[idx];
+}
+
+// Login History (capped locally at 500 newest entries)
+const MAX_LOCAL_LOGIN_HISTORY = 500;
+
+export async function dbRecordLoginHistory(entry: LoginHistoryRecord): Promise<void> {
+  if (dynamoDocClient && isLiveDynamoConfigured && process.env.DYNAMODB_LOGIN_HISTORY_TABLE?.trim()) {
+    await dynamoDocClient.send(
+      new PutCommand({
+        TableName: awsConfig.loginHistoryTable,
+        Item: entry,
+      })
+    );
+    return;
+  }
+
+  const db = readLocalDb();
+  db.loginHistory.unshift(entry);
+  if (db.loginHistory.length > MAX_LOCAL_LOGIN_HISTORY) {
+    db.loginHistory = db.loginHistory.slice(0, MAX_LOCAL_LOGIN_HISTORY);
+  }
+  writeLocalDb(db);
+}
+
+export async function dbListLoginHistoryByUser(
+  userId: string,
+  options?: { portal?: 'client' | 'photographer'; limit?: number }
+): Promise<LoginHistoryRecord[]> {
+  const max = Math.min(Math.max(Number(options?.limit) || 100, 1), 200);
+  const portal = options?.portal;
+
+  if (dynamoDocClient && isLiveDynamoConfigured && process.env.DYNAMODB_LOGIN_HISTORY_TABLE?.trim()) {
+    const res = await dynamoDocClient.send(
+      new ScanCommand({
+        TableName: awsConfig.loginHistoryTable,
+        FilterExpression: portal ? 'userId = :uid AND portal = :p' : 'userId = :uid',
+        ExpressionAttributeValues: portal
+          ? { ':uid': userId, ':p': portal }
+          : { ':uid': userId },
+      })
+    );
+    const items = (res.Items as LoginHistoryRecord[] | undefined) ?? [];
+    return items.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, max);
+  }
+
+  const db = readLocalDb();
+  return db.loginHistory
+    .filter((item) => item.userId === userId && (!portal || item.portal === portal))
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, max);
+}
+
+export async function dbListAllLoginHistory(options?: {
+  portal?: 'client' | 'photographer';
+  status?: 'success' | 'failed';
+  limit?: number;
+}): Promise<LoginHistoryRecord[]> {
+  const max = Math.min(Math.max(Number(options?.limit) || 200, 1), 500);
+  const portal = options?.portal;
+  const status = options?.status;
+
+  if (dynamoDocClient && isLiveDynamoConfigured && process.env.DYNAMODB_LOGIN_HISTORY_TABLE?.trim()) {
+    const res = await dynamoDocClient.send(
+      new ScanCommand({
+        TableName: awsConfig.loginHistoryTable,
+      })
+    );
+    const items = (res.Items as LoginHistoryRecord[] | undefined) ?? [];
+    return items
+      .filter((item) => (!portal || item.portal === portal) && (!status || item.status === status))
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, max);
+  }
+
+  const db = readLocalDb();
+  return db.loginHistory
+    .filter((item) => (!portal || item.portal === portal) && (!status || item.status === status))
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, max);
 }
 
 // Bookings
@@ -745,7 +834,7 @@ export async function dbListAllUsers(): Promise<StoredUser[]> {
 
 export async function dbCountPhotographers(): Promise<number> {
   const users = await dbListAllUsers();
-  return users.filter((u) => u.role === 'photographer').length;
+  return users.length;
 }
 
 export async function dbListAllBookings(): Promise<BookingRecord[]> {

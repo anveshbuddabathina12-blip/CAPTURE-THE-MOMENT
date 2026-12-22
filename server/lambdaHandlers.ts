@@ -13,12 +13,15 @@ import {
   dbGetBookingById,
   dbGetPhotoById,
   dbListAllBookings,
+  dbListAllLoginHistory,
   dbListAllPhotos,
   dbListAllUsers,
   dbListBookingsByUser,
+  dbListLoginHistoryByUser,
   dbListPhotosByUser,
   dbMarkPasswordResetUsed,
   dbRecordBookingPayment,
+  dbRecordLoginHistory,
   dbSavePasswordReset,
   dbStudioUpdateBookingStatus,
   dbUpdateBookingStatus,
@@ -34,9 +37,11 @@ import {
   sanitizePathSegment,
 } from './cloudStorage.ts';
 import {
+  BOTH_PORTAL_ROLES,
   hashPassword,
   hashSessionToken,
   issueSessionToken,
+  revokeSessionToken,
   toPublicUser,
   verifyPassword,
 } from './auth.ts';
@@ -44,12 +49,16 @@ import type {
   AuthProvider,
   BookingRecord,
   LambdaExecutionContext,
+  LoginEventType,
+  LoginHistoryRecord,
   PaymentMethod,
   PaymentRecord,
   PhotoRecord,
   PhotoWithSignedUrl,
   PhotographerDirectoryItem,
+  PortalRole,
   PublicUser,
+  RequestClientMeta,
   StoredUser,
 } from './types.ts';
 
@@ -124,47 +133,79 @@ export function createLambdaContext(functionName: string): LambdaExecutionContex
   };
 }
 
-function timingSafeEqualString(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+const DEFAULT_CLIENT_META: RequestClientMeta = {
+  ipAddress: 'unknown',
+  userAgent: '',
+  deviceSummary: 'Unknown device',
+};
+
+export async function recordLoginEvent(params: {
+  userId: string;
+  email: string;
+  fullName: string;
+  portal: PortalRole;
+  method: AuthProvider;
+  eventType: LoginEventType;
+  status: 'success' | 'failed';
+  clientMeta?: RequestClientMeta;
+  reason?: string;
+}): Promise<void> {
+  const meta = params.clientMeta || DEFAULT_CLIENT_META;
+  const entry: LoginHistoryRecord = {
+    id: `log_${crypto.randomBytes(6).toString('hex')}`,
+    userId: params.userId,
+    email: params.email.trim().toLowerCase().slice(0, 120),
+    fullName: params.fullName.trim().slice(0, 80) || 'Guest',
+    portal: params.portal,
+    method: params.method,
+    eventType: params.eventType,
+    status: params.status,
+    ipAddress: meta.ipAddress.slice(0, 64),
+    userAgent: meta.userAgent.slice(0, 200),
+    deviceSummary: meta.deviceSummary.slice(0, 64),
+    timestamp: new Date().toISOString(),
+    ...(params.reason ? { reason: params.reason.slice(0, 100) } : {}),
+  };
+  await dbRecordLoginHistory(entry).catch((err) => {
+    console.error('Login history write failed:', err instanceof Error ? err.message : err);
+  });
 }
 
 // Public: portalStatus (never exposes secrets)
 export async function handleGetPortalStatus() {
   const ctx = createLambdaContext('capturing-moments-portal-status');
   const photographerCount = await dbCountPhotographers();
-  const configuredCode = process.env.PHOTOGRAPHER_ACCESS_CODE?.trim() || '';
   return {
     statusCode: 200,
     body: {
       hasPhotographerAccount: photographerCount > 0,
-      requiresAccessCode: configuredCode.length > 0 || photographerCount > 0,
-      firstRunOpen: configuredCode.length === 0 && photographerCount === 0,
+      requiresAccessCode: false,
+      firstRunOpen: true,
+      dualPortalEnabled: true,
       lambdaRequestId: ctx.requestId,
     },
     ctx,
   };
 }
 
-// Lambda: authRegister
-export async function handleRegister(input: {
-  fullName: string;
-  email: string;
-  phone?: string;
-  password: string;
-  role?: 'client' | 'photographer';
-  accessCode?: string;
-}) {
+// Lambda: authRegister (every registered user gets access to both Client and Photographer portals)
+export async function handleRegister(
+  input: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    password: string;
+    role?: PortalRole;
+  },
+  clientMeta?: RequestClientMeta
+) {
   const ctx = createLambdaContext('capturing-moments-auth-register');
   const fullName = String(input.fullName || '').trim();
   const email = String(input.email || '').trim().toLowerCase();
   const phone = String(input.phone || '').trim().slice(0, 32);
   const password = String(input.password || '');
-  const role: 'client' | 'photographer' =
+  const activePortal: PortalRole =
     input.role === 'photographer' ? 'photographer' : 'client';
-  const accessCode = String(input.accessCode || '').trim();
 
   if (fullName.length < 2 || fullName.length > 80) {
     return { statusCode: 400, body: { error: 'Please enter your full name (2–80 characters).' }, ctx };
@@ -176,37 +217,19 @@ export async function handleRegister(input: {
     return { statusCode: 400, body: { error: 'Password must be at least 8 characters.' }, ctx };
   }
 
-  // Enforce studio authorization for photographer accounts
-  if (role === 'photographer') {
-    const configuredCode = process.env.PHOTOGRAPHER_ACCESS_CODE?.trim() || '';
-    const photographerCount = await dbCountPhotographers();
-
-    if (configuredCode.length > 0) {
-      if (!accessCode || !timingSafeEqualString(accessCode, configuredCode)) {
-        return {
-          statusCode: 403,
-          body: { error: 'Invalid photographer studio access code.' },
-          ctx,
-        };
-      }
-    } else if (photographerCount > 0) {
-      return {
-        statusCode: 403,
-        body: {
-          error:
-            'A studio owner account already exists. Configure PHOTOGRAPHER_ACCESS_CODE on the server to invite additional photographers.',
-        },
-        ctx,
-      };
-    }
-  }
-
   const existing = await dbFindUserByEmail(email);
   if (existing) {
-    return { statusCode: 409, body: { error: 'An account with this email already exists.' }, ctx };
+    return {
+      statusCode: 409,
+      body: {
+        error:
+          'An account with this email already exists. Use Sign In to access either the Client or Photographer portal with your same email.',
+      },
+      ctx,
+    };
   }
 
-  const id = `${role === 'photographer' ? 'stg' : 'usr'}_${crypto.randomBytes(6).toString('hex')}`;
+  const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
   const { hash, salt } = hashPassword(password);
   const user: StoredUser = {
     id,
@@ -215,19 +238,30 @@ export async function handleRegister(input: {
     phone,
     passwordHash: hash,
     passwordSalt: salt,
-    role,
+    role: activePortal,
+    roles: [...BOTH_PORTAL_ROLES],
     authProvider: 'password',
-    s3Prefix: role === 'photographer' ? `studio/${id}/` : `users/${id}/`,
+    s3Prefix: `users/${id}/`,
     createdAt: new Date().toISOString(),
   };
 
   await dbCreateUser(user);
-  const session = issueSessionToken(id);
+  const session = issueSessionToken(id, activePortal);
+  await recordLoginEvent({
+    userId: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    portal: activePortal,
+    method: 'password',
+    eventType: 'register',
+    status: 'success',
+    clientMeta,
+  });
 
   return {
     statusCode: 201,
     body: {
-      user: toPublicUser(user),
+      user: toPublicUser(user, activePortal),
       token: session.token,
       expiresAt: session.expiresAt,
       lambdaRequestId: ctx.requestId,
@@ -236,16 +270,20 @@ export async function handleRegister(input: {
   };
 }
 
-// Lambda: authLogin
-export async function handleLogin(input: {
-  email: string;
-  password: string;
-  portal?: 'client' | 'photographer';
-}) {
+// Lambda: authLogin (same email & password works in both Client and Photographer portals)
+export async function handleLogin(
+  input: {
+    email: string;
+    password: string;
+    portal?: PortalRole;
+  },
+  clientMeta?: RequestClientMeta
+) {
   const ctx = createLambdaContext('capturing-moments-auth-login');
   const email = String(input.email || '').trim().toLowerCase();
   const password = String(input.password || '');
-  const portal = input.portal;
+  const targetPortal: PortalRole =
+    input.portal === 'photographer' ? 'photographer' : 'client';
 
   if (!email || !password) {
     return { statusCode: 400, body: { error: 'Email and password are required.' }, ctx };
@@ -253,29 +291,119 @@ export async function handleLogin(input: {
 
   const user = await dbFindUserByEmail(email);
   if (!user || !verifyPassword(password, user.passwordSalt, user.passwordHash)) {
+    await recordLoginEvent({
+      userId: user?.id || 'unknown',
+      email,
+      fullName: user?.fullName || email.split('@')[0] || 'Guest',
+      portal: targetPortal,
+      method: 'password',
+      eventType: 'failed_login',
+      status: 'failed',
+      clientMeta,
+      reason: 'Invalid credentials',
+    });
     return { statusCode: 401, body: { error: 'Invalid email or password.' }, ctx };
   }
 
-  if (portal && user.role !== portal) {
-    const targetLabel = user.role === 'photographer' ? 'Photographer Studio Portal' : 'Client Portal';
-    return {
-      statusCode: 403,
-      body: {
-        error: `This account belongs to the ${targetLabel}. Please switch portals to sign in.`,
-      },
-      ctx,
-    };
-  }
+  const session = issueSessionToken(user.id, targetPortal);
+  await recordLoginEvent({
+    userId: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    portal: targetPortal,
+    method: 'password',
+    eventType: 'login',
+    status: 'success',
+    clientMeta,
+  });
 
-  const session = issueSessionToken(user.id);
   return {
     statusCode: 200,
     body: {
-      user: toPublicUser(user),
+      user: toPublicUser(user, targetPortal),
       token: session.token,
       expiresAt: session.expiresAt,
       lambdaRequestId: ctx.requestId,
     },
+    ctx,
+  };
+}
+
+// Lambda: switchPortal (switches active session between Client & Photographer without re-login)
+export async function handleSwitchPortal(
+  currentUser: PublicUser,
+  currentToken: string,
+  targetPortalRaw: string,
+  clientMeta?: RequestClientMeta
+) {
+  const ctx = createLambdaContext('capturing-moments-portal-switch');
+  if (targetPortalRaw !== 'client' && targetPortalRaw !== 'photographer') {
+    return {
+      statusCode: 400,
+      body: { error: 'Please specify a valid target portal (client or photographer).' },
+      ctx,
+    };
+  }
+  const targetPortal: PortalRole = targetPortalRaw;
+  const stored = await dbFindUserById(currentUser.id);
+  if (!stored) {
+    return { statusCode: 404, body: { error: 'Account was not found.' }, ctx };
+  }
+
+  if (currentToken) {
+    revokeSessionToken(currentToken);
+  }
+  const session = issueSessionToken(stored.id, targetPortal);
+  await recordLoginEvent({
+    userId: stored.id,
+    email: stored.email,
+    fullName: stored.fullName,
+    portal: targetPortal,
+    method: stored.authProvider || 'password',
+    eventType: 'portal_switch',
+    status: 'success',
+    clientMeta,
+  });
+
+  return {
+    statusCode: 200,
+    body: {
+      user: toPublicUser(stored, targetPortal),
+      token: session.token,
+      expiresAt: session.expiresAt,
+      lambdaRequestId: ctx.requestId,
+    },
+    ctx,
+  };
+}
+
+// Lambda: getMyLoginHistory (strictly scoped to authenticated user's own account)
+export async function handleGetMyLoginHistory(
+  user: PublicUser,
+  options?: { portal?: PortalRole; limit?: number }
+) {
+  const ctx = createLambdaContext('capturing-moments-login-history');
+  const history = await dbListLoginHistoryByUser(user.id, options);
+  return {
+    statusCode: 200,
+    body: { history, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
+// Lambda: studioLoginHistory (photographer portal only — audit trail across both portals)
+export async function handleStudioLoginHistory(
+  photographer: PublicUser,
+  options?: { portal?: PortalRole; status?: 'success' | 'failed'; limit?: number }
+) {
+  const ctx = createLambdaContext('capturing-moments-studio-login-history');
+  if (photographer.role !== 'photographer') {
+    return { statusCode: 403, body: { error: 'Photographer portal access required.' }, ctx };
+  }
+  const history = await dbListAllLoginHistory(options);
+  return {
+    statusCode: 200,
+    body: { history, lambdaRequestId: ctx.requestId },
     ctx,
   };
 }
@@ -300,7 +428,7 @@ export async function handleForgotPassword(input: {
   }
 
   const user = await dbFindUserByEmail(email);
-  if (user && (!portal || user.role === portal)) {
+  if (user) {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashSessionToken(rawToken);
     const now = new Date();
@@ -386,49 +514,25 @@ export async function handleResetPassword(input: {
   };
 }
 
-// Lambda: oauthSignIn (server-side callback only; never escalates client to photographer)
-export async function handleOAuthSignIn(input: {
-  provider: Exclude<AuthProvider, 'password'>;
-  email: string;
-  fullName: string;
-  portal: 'client' | 'photographer';
-}) {
+// Lambda: oauthSignIn (same email can sign in to both Client and Photographer portals)
+export async function handleOAuthSignIn(
+  input: {
+    provider: Exclude<AuthProvider, 'password'>;
+    email: string;
+    fullName: string;
+    portal: PortalRole;
+  },
+  clientMeta?: RequestClientMeta
+) {
   const ctx = createLambdaContext('capturing-moments-auth-oauth');
   const email = String(input.email || '').trim().toLowerCase();
   const fullName = String(input.fullName || '').trim().slice(0, 80) || email.split('@')[0];
-  const portal = input.portal;
+  const portal: PortalRole = input.portal === 'photographer' ? 'photographer' : 'client';
 
   let user = await dbFindUserByEmail(email);
 
-  if (user) {
-    if (user.role !== portal) {
-      const targetLabel =
-        user.role === 'photographer' ? 'Photographer Studio Portal' : 'Client Portal';
-      return {
-        statusCode: 403,
-        body: {
-          error: `This email belongs to the ${targetLabel}. Please switch portals to sign in.`,
-        },
-        ctx,
-      };
-    }
-  } else {
-    if (portal === 'photographer') {
-      const configuredCode = process.env.PHOTOGRAPHER_ACCESS_CODE?.trim() || '';
-      const photographerCount = await dbCountPhotographers();
-      if (configuredCode.length > 0 || photographerCount > 0) {
-        return {
-          statusCode: 403,
-          body: {
-            error:
-              'New photographer accounts must first register with the studio access code before using social sign-in.',
-          },
-          ctx,
-        };
-      }
-    }
-
-    const id = `${portal === 'photographer' ? 'stg' : 'usr'}_${crypto.randomBytes(6).toString('hex')}`;
+  if (!user) {
+    const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
     // Random unguessable password hash so password login cannot be used unless user resets it
     const { hash, salt } = hashPassword(crypto.randomBytes(48).toString('base64url'));
     user = {
@@ -439,18 +543,30 @@ export async function handleOAuthSignIn(input: {
       passwordHash: hash,
       passwordSalt: salt,
       role: portal,
+      roles: [...BOTH_PORTAL_ROLES],
       authProvider: input.provider,
-      s3Prefix: portal === 'photographer' ? `studio/${id}/` : `users/${id}/`,
+      s3Prefix: `users/${id}/`,
       createdAt: new Date().toISOString(),
     };
     await dbCreateUser(user);
   }
 
-  const session = issueSessionToken(user.id);
+  const session = issueSessionToken(user.id, portal);
+  await recordLoginEvent({
+    userId: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    portal,
+    method: input.provider,
+    eventType: 'oauth',
+    status: 'success',
+    clientMeta,
+  });
+
   return {
     statusCode: 200,
     body: {
-      user: toPublicUser(user),
+      user: toPublicUser(user, portal),
       token: session.token,
       expiresAt: session.expiresAt,
       lambdaRequestId: ctx.requestId,
@@ -472,7 +588,6 @@ export async function handleListPhotographers() {
   const ctx = createLambdaContext('capturing-moments-photographers-list');
   const [users, bookings] = await Promise.all([dbListAllUsers(), dbListAllBookings()]);
   const photographers: PhotographerDirectoryItem[] = users
-    .filter((u) => u.role === 'photographer')
     .map((u) => ({
       id: u.id,
       fullName: u.fullName,
@@ -568,7 +683,7 @@ export async function handleCreateBooking(
   const requestedPhotographerId = String(input.photographerId || '').trim();
   if (requestedPhotographerId && requestedPhotographerId !== 'auto') {
     const chosen = await dbFindUserById(requestedPhotographerId);
-    if (!chosen || chosen.role !== 'photographer') {
+    if (!chosen) {
       return {
         statusCode: 400,
         body: { error: 'Selected photographer is no longer available. Please choose another.' },
@@ -1067,12 +1182,15 @@ export async function handleGetArchitectureSummary(user: PublicUser) {
         users: awsConfig.usersTable,
         bookings: awsConfig.bookingsTable,
         photos: awsConfig.photosTable,
+        loginHistory: awsConfig.loginHistoryTable,
       },
       counts,
       prefixes: Array.from(prefixMap.values()).sort((a, b) => a.prefix.localeCompare(b.prefix)),
       lambdaFunctions: [
         { name: 'capturing-moments-auth-register', route: 'POST /api/auth/register', services: 'DynamoDB' },
-        { name: 'capturing-moments-auth-login', route: 'POST /api/auth/login', services: 'DynamoDB' },
+        { name: 'capturing-moments-auth-login', route: 'POST /api/auth/login', services: 'DynamoDB + LoginHistory' },
+        { name: 'capturing-moments-portal-switch', route: 'POST /api/auth/switch-portal', services: 'DynamoDB + LoginHistory' },
+        { name: 'capturing-moments-login-history', route: 'GET /api/auth/login-history', services: 'DynamoDB LoginHistory' },
         { name: 'capturing-moments-auth-forgot', route: 'POST /api/auth/forgot-password', services: 'DynamoDB' },
         { name: 'capturing-moments-auth-reset', route: 'POST /api/auth/reset-password', services: 'DynamoDB' },
         { name: 'capturing-moments-auth-oauth', route: 'GET /auth/callback', services: 'DynamoDB + OAuth 2.0' },
@@ -1085,6 +1203,7 @@ export async function handleGetArchitectureSummary(user: PublicUser) {
         { name: 'capturing-moments-sign-url', route: 'GET /api/photos/:id/sign', services: 'S3 Presigner' },
         { name: 'capturing-moments-photo-delete', route: 'DELETE /api/photos/:id', services: 'S3 + DynamoDB' },
         { name: 'capturing-moments-studio-overview', route: 'GET /api/studio/overview', services: 'S3 + DynamoDB' },
+        { name: 'capturing-moments-studio-login-history', route: 'GET /api/studio/login-history', services: 'DynamoDB LoginHistory' },
         { name: 'capturing-moments-studio-deliver', route: 'POST /api/studio/clients/:clientId/deliver', services: 'S3 + DynamoDB' },
       ],
       lambdaRequestId: ctx.requestId,
@@ -1100,24 +1219,23 @@ export async function handleStudioOverview(photographer: PublicUser) {
     return { statusCode: 403, body: { error: 'Photographer portal access required.' }, ctx };
   }
 
-  const [allUsers, bookings, photoRecords] = await Promise.all([
+  const [allUsers, bookings, photoRecords, loginHistory] = await Promise.all([
     dbListAllUsers(),
     dbListAllBookings(),
     dbListAllPhotos(),
+    dbListAllLoginHistory({ limit: 50 }),
   ]);
 
-  const clients = allUsers
-    .filter((u) => u.role === 'client')
-    .map((u) => {
-      const clientBookings = bookings.filter((b) => b.userId === u.id);
-      const clientPhotos = photoRecords.filter((p) => p.userId === u.id);
-      return {
-        ...toPublicUser(u),
-        bookingCount: clientBookings.length,
-        photoCount: clientPhotos.length,
-        totalBytes: clientPhotos.reduce((sum, p) => sum + p.sizeBytes, 0),
-      };
-    });
+  const clients = allUsers.map((u) => {
+    const clientBookings = bookings.filter((b) => b.userId === u.id);
+    const clientPhotos = photoRecords.filter((p) => p.userId === u.id);
+    return {
+      ...toPublicUser(u, 'client'),
+      bookingCount: clientBookings.length,
+      photoCount: clientPhotos.length,
+      totalBytes: clientPhotos.reduce((sum, p) => sum + p.sizeBytes, 0),
+    };
+  });
 
   const photos: PhotoWithSignedUrl[] = await Promise.all(
     photoRecords.map(async (record) => {
@@ -1148,6 +1266,7 @@ export async function handleStudioOverview(photographer: PublicUser) {
         totalBytes: photos.reduce((sum, p) => sum + p.sizeBytes, 0),
         totalRevenueUsd,
         collectedRevenueUsd,
+        loginEventCount: loginHistory.length,
       },
       clients,
       bookings,
@@ -1204,7 +1323,7 @@ export async function handleStudioDeliverPhotos(
   }
 
   const client = await dbFindUserById(clientUserId);
-  if (!client || client.role !== 'client') {
+  if (!client) {
     return { statusCode: 404, body: { error: 'Target client account was not found.' }, ctx };
   }
 

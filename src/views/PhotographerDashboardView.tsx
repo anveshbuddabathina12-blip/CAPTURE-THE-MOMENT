@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
+  ArrowRightLeft,
   Camera,
   FolderOpen,
   LogOut,
@@ -8,12 +9,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { LoginHistoryPanel } from '../components/LoginHistoryPanel';
 import { SERVICE_CATEGORIES } from '../data/studioShowcase';
 import { api, formatBytes, formatCurrency, formatDurationLabel, formatReadableDate } from '../lib/api';
 import { SmartImage } from '../components/SmartImage';
 import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import type {
   BookingRecord,
+  LoginHistoryRecord,
   PublicUser,
   StudioOverview,
   StudioTab,
@@ -23,8 +26,13 @@ interface PhotographerDashboardViewProps {
   user: PublicUser;
   token: string;
   studio: StudioOverview | null;
+  loginHistory: LoginHistoryRecord[];
+  historyLoading: boolean;
+  switchingPortal: boolean;
   loading: boolean;
   onRefresh: () => Promise<void>;
+  onRefreshHistory: () => void;
+  onSwitchToClient: () => void;
   onProfileUpdated: (user: PublicUser) => void;
   onSignOut: () => void;
 }
@@ -34,6 +42,7 @@ const STUDIO_TABS: { id: StudioTab; label: string }[] = [
   { id: 'bookings', label: 'Client Bookings' },
   { id: 'deliver', label: 'Deliver Photos' },
   { id: 'clients', label: 'Clients' },
+  { id: 'history', label: 'Login History' },
 ];
 
 const STATUS_OPTIONS: BookingRecord['status'][] = [
@@ -47,8 +56,13 @@ export function PhotographerDashboardView({
   user,
   token,
   studio,
+  loginHistory,
+  historyLoading,
+  switchingPortal,
   loading,
   onRefresh,
+  onRefreshHistory,
+  onSwitchToClient,
   onProfileUpdated,
   onSignOut,
 }: PhotographerDashboardViewProps) {
@@ -250,8 +264,17 @@ export function PhotographerDashboardView({
           </button>
           <button
             type="button"
+            disabled={switchingPortal}
+            onClick={onSwitchToClient}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] border border-[#BFDBFE] dark:border-[#1E40AF]/70 bg-[#EFF6FF] dark:bg-[#172554]/40 rounded-md hover:bg-[#DBEAFE] dark:hover:bg-[#1E3A8A]/50 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            {switchingPortal ? 'Switching...' : 'Client Portal'}
+          </button>
+          <button
+            type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5] transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             Sign Out
@@ -876,6 +899,19 @@ export function PhotographerDashboardView({
                 </div>
               )}
             </div>
+          )}
+
+          {/* LOGIN HISTORY AUDIT */}
+          {activeTab === 'history' && (
+            <LoginHistoryPanel
+              records={loginHistory}
+              loading={historyLoading}
+              onRefresh={onRefreshHistory}
+              showUserColumn
+              currentUserId={user.id}
+              heading="Portal Login History"
+              description="Audit all sign-ins, failed attempts, portal switches, and logouts across both the Client and Photographer portals."
+            />
           )}
         </>
       )}

@@ -6,7 +6,6 @@ import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import type {
   OAuthProvider,
   OAuthProviderAvailability,
-  PortalStatus,
   PortalType,
   PublicUser,
 } from '../types';
@@ -81,14 +80,12 @@ export function AuthView({
 }: AuthViewProps) {
   const [selectedPortal, setSelectedPortal] = useState<PortalType | null>(initialPortal);
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null);
   const [oauthProviders, setOAuthProviders] = useState<OAuthProviderAvailability | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [accessCode, setAccessCode] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -115,10 +112,6 @@ export function AuthView({
   }, [initialPortal]);
 
   useEffect(() => {
-    api
-      .getPortalStatus()
-      .then(setPortalStatus)
-      .catch(() => setPortalStatus(null));
     api
       .getOAuthProviders()
       .then((res) => setOAuthProviders(res.providers))
@@ -164,7 +157,6 @@ export function AuthView({
     setError('');
     setStatusMessage('');
     setPassword('');
-    setAccessCode('');
     setResetToken('');
     setNewPassword('');
     setConfirmNewPassword('');
@@ -245,7 +237,6 @@ export function AuthView({
           phone,
           password,
           role: selectedPortal,
-          accessCode: selectedPortal === 'photographer' ? accessCode : undefined,
         });
         onAuthenticated(res.user, res.token);
       } else {
@@ -273,7 +264,7 @@ export function AuthView({
             Choose your sign-in portal
           </h1>
           <p className="text-base text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-            Clients and studio photographers have separate, role-protected portals with dedicated Amazon S3 and DynamoDB workflows.
+            Use the same email and password to sign in to either the Client Portal or the Photographer Studio Portal. You can switch portals anytime, and every sign-in is saved in your Login History.
           </p>
           {contextMessage && (
             <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] pt-1">{contextMessage}</p>
@@ -354,9 +345,7 @@ export function AuthView({
   // Step 2: Dedicated Portal Sign-In / Register / Recovery Form
   const isPhotographer = selectedPortal === 'photographer';
   const showTabs = mode === 'login' || mode === 'register';
-  const showSocialButtons =
-    mode === 'login' ||
-    (mode === 'register' && (!isPhotographer || Boolean(portalStatus?.firstRunOpen)));
+  const showSocialButtons = mode === 'login' || mode === 'register';
 
   const heading =
     mode === 'forgot'
@@ -485,9 +474,9 @@ export function AuthView({
                   Paste your single-use reset code and choose a new password (8 or more characters).
                 </p>
               )}
-              {isPhotographer && mode === 'register' && portalStatus?.firstRunOpen && (
-                <p className="text-xs text-[#93C5FD] leading-relaxed">
-                  First-run studio setup: the first photographer account claims the Studio Portal.
+              {showTabs && (
+                <p className={`text-xs leading-relaxed ${subtleTextClass}`}>
+                  One email works for both Client and Photographer portals. Sign-ins are saved to Login History.
                 </p>
               )}
             </div>
@@ -702,23 +691,6 @@ export function AuthView({
                 </>
               )}
 
-              {isPhotographer && mode === 'register' && portalStatus?.requiresAccessCode && (
-                <div className="space-y-1.5">
-                  <label htmlFor="auth-code" className="block text-xs font-medium text-white/85">
-                    Studio Access Code
-                  </label>
-                  <input
-                    id="auth-code"
-                    type="password"
-                    required
-                    value={accessCode}
-                    onChange={(e) => setAccessCode(e.target.value)}
-                    placeholder="Enter server-configured studio code"
-                    className="w-full px-3.5 py-2.5 text-sm border rounded-md bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
-                  />
-                </div>
-              )}
-
               {statusMessage && (
                 <p
                   role="status"
@@ -843,7 +815,7 @@ export function AuthView({
             )}
 
             <p className={`text-[11px] leading-relaxed ${isPhotographer ? 'text-white/50' : 'text-[#71717A] dark:text-[#8B8B96]'}`}>
-              Passwords are salted and hashed server-side with scrypt. Session tokens remain strictly in memory during your visit.
+              Passwords are salted and hashed server-side with scrypt. Session tokens remain strictly in memory, and sign-in events are logged with portal, device, and timestamp.
             </p>
           </div>
         </div>

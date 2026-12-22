@@ -22,6 +22,7 @@ import type {
   ArchitectureSummary,
   BookingRecord,
   DashboardTab,
+  LoginHistoryRecord,
   PhotoItem,
   PhotographyPackage,
   PhotographerDirectoryItem,
@@ -59,6 +60,10 @@ export default function App() {
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [architecture, setArchitecture] = useState<ArchitectureSummary | null>(null);
   const [studio, setStudio] = useState<StudioOverview | null>(null);
+  const [loginHistory, setLoginHistory] = useState<LoginHistoryRecord[]>([]);
+  const [studioLoginHistory, setStudioLoginHistory] = useState<LoginHistoryRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [switchingPortal, setSwitchingPortal] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
 
@@ -95,17 +100,43 @@ export default function App() {
     loadPhotographers();
   }, [loadPhotographers]);
 
+  const loadClientHistory = useCallback(async (activeToken: string) => {
+    setHistoryLoading(true);
+    try {
+      const res = await api.getLoginHistory(activeToken, { limit: 100 });
+      setLoginHistory(res.history);
+    } catch {
+      // Keep existing list on transient error
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const loadStudioHistory = useCallback(async (activeToken: string) => {
+    setHistoryLoading(true);
+    try {
+      const res = await api.getStudioLoginHistory(activeToken, { limit: 200 });
+      setStudioLoginHistory(res.history);
+    } catch {
+      // Keep existing list on transient error
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
   const loadClientWorkspace = useCallback(async (activeToken: string) => {
     setWorkspaceLoading(true);
     try {
-      const [bkgRes, phoRes, archRes] = await Promise.all([
+      const [bkgRes, phoRes, archRes, histRes] = await Promise.all([
         api.listBookings(activeToken),
         api.listPhotos(activeToken),
         api.getArchitecture(activeToken),
+        api.getLoginHistory(activeToken, { limit: 100 }).catch(() => ({ history: [] })),
       ]);
       setBookings(bkgRes.bookings);
       setPhotos(phoRes.photos);
       setArchitecture(archRes);
+      setLoginHistory(histRes.history);
     } catch {
       // Errors surfaced inline within dashboard actions
     } finally {
@@ -116,12 +147,14 @@ export default function App() {
   const loadStudioWorkspace = useCallback(async (activeToken: string) => {
     setWorkspaceLoading(true);
     try {
-      const [studioRes, archRes] = await Promise.all([
+      const [studioRes, archRes, histRes] = await Promise.all([
         api.getStudioOverview(activeToken),
         api.getArchitecture(activeToken),
+        api.getStudioLoginHistory(activeToken, { limit: 200 }).catch(() => ({ history: [] })),
       ]);
       setStudio(studioRes);
       setArchitecture(archRes);
+      setStudioLoginHistory(histRes.history);
     } catch {
       // Errors surfaced inline within studio actions
     } finally {
@@ -129,19 +162,44 @@ export default function App() {
     }
   }, []);
 
+  const handleSwitchPortal = useCallback(
+    async (targetPortal: PortalType) => {
+      if (!token || switchingPortal) return;
+      setSwitchingPortal(true);
+      try {
+        const res = await api.switchPortal(token, targetPortal);
+        setUser(res.user);
+        setToken(res.token);
+        if (targetPortal === 'photographer') {
+          await loadStudioWorkspace(res.token);
+          loadPhotographers();
+          setRoute('studio');
+        } else {
+          await loadClientWorkspace(res.token);
+          setRoute('dashboard');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {
+        setRequestedPortal(targetPortal);
+        setPostAuthRoute(targetPortal === 'photographer' ? 'studio' : 'dashboard');
+        setRoute('auth');
+      } finally {
+        setSwitchingPortal(false);
+      }
+    },
+    [token, switchingPortal, loadClientWorkspace, loadStudioWorkspace, loadPhotographers]
+  );
+
   const openPortal = (portal: PortalType) => {
     setAuthContextMessage('');
-    if (user) {
-      if (user.role === 'photographer' && portal === 'photographer') {
-        setRoute('studio');
+    if (user && token) {
+      if (user.role === portal) {
+        setRoute(portal === 'photographer' ? 'studio' : 'dashboard');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      if (user.role === 'client' && portal === 'client') {
-        setRoute('dashboard');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
+      void handleSwitchPortal(portal);
+      return;
     }
     setRequestedPortal(portal);
     setPostAuthRoute(portal === 'photographer' ? 'studio' : 'dashboard');
@@ -165,8 +223,7 @@ export default function App() {
         return;
       }
       if (user.role === 'photographer') {
-        setRoute('studio');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        void handleSwitchPortal('client');
         return;
       }
     }
@@ -179,10 +236,7 @@ export default function App() {
         return;
       }
       if (user.role !== 'photographer') {
-        setRequestedPortal('photographer');
-        setAuthContextMessage('Sign in with a Photographer Studio account to access studio tools.');
-        setRoute('auth');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        void handleSwitchPortal('photographer');
         return;
       }
     }
@@ -221,6 +275,8 @@ export default function App() {
     setBookings([]);
     setPhotos([]);
     setStudio(null);
+    setLoginHistory([]);
+    setStudioLoginHistory([]);
     setArchitecture(null);
     setConfirmedBooking(null);
     setRoute('home');
@@ -366,9 +422,14 @@ export default function App() {
             bookings={bookings}
             photos={photos}
             architecture={architecture}
+            loginHistory={loginHistory}
+            historyLoading={historyLoading}
+            switchingPortal={switchingPortal}
             loading={workspaceLoading}
             onChangeTab={setDashboardTab}
             onSignOut={handleSignOut}
+            onSwitchToStudio={() => void handleSwitchPortal('photographer')}
+            onRefreshHistory={() => void loadClientHistory(token)}
             onBookNew={() => navigate('book')}
             onInspectConfirmation={(booking) => {
               setConfirmedBooking(booking);
@@ -389,8 +450,13 @@ export default function App() {
             user={user}
             token={token}
             studio={studio}
+            loginHistory={studioLoginHistory}
+            historyLoading={historyLoading}
+            switchingPortal={switchingPortal}
             loading={workspaceLoading}
             onRefresh={() => loadStudioWorkspace(token)}
+            onRefreshHistory={() => void loadStudioHistory(token)}
+            onSwitchToClient={() => void handleSwitchPortal('client')}
             onProfileUpdated={(updatedUser) => {
               setUser(updatedUser);
               loadPhotographers();

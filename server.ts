@@ -5,7 +5,12 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createServer as createViteServer } from 'vite';
-import { authenticateBearerToken, revokeSessionToken, toPublicUser } from './server/auth.ts';
+import {
+  authenticateBearerToken,
+  extractRequestClientMeta,
+  revokeSessionToken,
+  toPublicUser,
+} from './server/auth.ts';
 import {
   dbFindUserById,
   readLocalPhotoObject,
@@ -19,6 +24,7 @@ import {
   handleDeletePhoto,
   handleForgotPassword,
   handleGetArchitectureSummary,
+  handleGetMyLoginHistory,
   handleGetPhotoSignedUrl,
   handleGetPortalStatus,
   handleListBookings,
@@ -30,11 +36,14 @@ import {
   handleRegister,
   handleResetPassword,
   handleStudioDeliverPhotos,
+  handleStudioLoginHistory,
   handleStudioOverview,
   handleStudioUpdateBookingStatus,
+  handleSwitchPortal,
   handleUpdateBookingStatus,
   handleUpdatePhotographerProfile,
   handleUploadPhotos,
+  recordLoginEvent,
 } from './server/lambdaHandlers.ts';
 import {
   OAUTH_HANDOFF_COOKIE_NAME,
@@ -150,7 +159,8 @@ app.get('/api/auth/portal-status', async (_req, res, next) => {
 // Authentication routes
 app.post('/api/auth/register', async (req, res, next) => {
   try {
-    const result = await handleRegister(req.body ?? {});
+    const clientMeta = extractRequestClientMeta(req.headers, req.ip);
+    const result = await handleRegister(req.body ?? {}, clientMeta);
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);
@@ -159,19 +169,65 @@ app.post('/api/auth/register', async (req, res, next) => {
 
 app.post('/api/auth/login', async (req, res, next) => {
   try {
-    const result = await handleLogin(req.body ?? {});
+    const clientMeta = extractRequestClientMeta(req.headers, req.ip);
+    const result = await handleLogin(req.body ?? {}, clientMeta);
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);
   }
 });
 
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', async (req, res) => {
   const auth = req.headers.authorization;
   if (auth && auth.startsWith('Bearer ')) {
-    revokeSessionToken(auth.slice('Bearer '.length).trim());
+    const rawToken = auth.slice('Bearer '.length).trim();
+    const user = await authenticateBearerToken(auth).catch(() => null);
+    revokeSessionToken(rawToken);
+    if (user) {
+      const clientMeta = extractRequestClientMeta(req.headers, req.ip);
+      await recordLoginEvent({
+        userId: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        portal: user.activePortal,
+        method: user.authProvider || 'password',
+        eventType: 'logout',
+        status: 'success',
+        clientMeta,
+      });
+    }
   }
   res.json({ signedOut: true });
+});
+
+app.post('/api/auth/switch-portal', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const auth = req.headers.authorization || '';
+    const currentToken = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : '';
+    const clientMeta = extractRequestClientMeta(req.headers, req.ip);
+    const result = await handleSwitchPortal(
+      req.user!,
+      currentToken,
+      String(req.body?.portal || ''),
+      clientMeta
+    );
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/auth/login-history', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const rawPortal = String(req.query.portal || '').toLowerCase();
+    const portal =
+      rawPortal === 'client' || rawPortal === 'photographer' ? rawPortal : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const result = await handleGetMyLoginHistory(req.user!, { portal, limit });
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.post('/api/auth/forgot-password', async (req, res, next) => {
@@ -271,13 +327,17 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
   }
 
   try {
+    const clientMeta = extractRequestClientMeta(req.headers, req.ip);
     const profile = await exchangeCodeAndFetchProfile(validated.provider, code);
-    const result = await handleOAuthSignIn({
-      provider: validated.provider,
-      email: profile.email,
-      fullName: profile.fullName,
-      portal: validated.portal,
-    });
+    const result = await handleOAuthSignIn(
+      {
+        provider: validated.provider,
+        email: profile.email,
+        fullName: profile.fullName,
+        portal: validated.portal,
+      },
+      clientMeta
+    );
 
     const sessionToken =
       result.statusCode === 200 && 'token' in result.body && typeof result.body.token === 'string'
@@ -336,6 +396,15 @@ app.post('/api/auth/oauth/complete', async (req, res, next) => {
     const handoff = consumeOAuthHandoff(handoffId);
     if (!handoff) {
       res.status(401).json({ error: 'Sign-in handoff expired. Please try again.' });
+      return;
+    }
+
+    const sessionUser = await authenticateBearerToken(`Bearer ${handoff.token}`);
+    if (sessionUser) {
+      res.json({
+        user: sessionUser,
+        token: handoff.token,
+      });
       return;
     }
 
@@ -487,6 +556,22 @@ app.get('/api/cloud/architecture', requireAuth, async (req: AuthenticatedRequest
 app.get('/api/studio/overview', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
   try {
     const result = await handleStudioOverview(req.user!);
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/studio/login-history', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const rawPortal = String(req.query.portal || '').toLowerCase();
+    const portal =
+      rawPortal === 'client' || rawPortal === 'photographer' ? rawPortal : undefined;
+    const rawStatus = String(req.query.status || '').toLowerCase();
+    const status =
+      rawStatus === 'success' || rawStatus === 'failed' ? rawStatus : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const result = await handleStudioLoginHistory(req.user!, { portal, status, limit });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);
