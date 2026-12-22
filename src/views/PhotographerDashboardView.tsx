@@ -25,6 +25,7 @@ interface PhotographerDashboardViewProps {
   studio: StudioOverview | null;
   loading: boolean;
   onRefresh: () => Promise<void>;
+  onProfileUpdated: (user: PublicUser) => void;
   onSignOut: () => void;
 }
 
@@ -48,14 +49,23 @@ export function PhotographerDashboardView({
   studio,
   loading,
   onRefresh,
+  onProfileUpdated,
   onSignOut,
 }: PhotographerDashboardViewProps) {
   const [activeTab, setActiveTab] = useState<StudioTab>('overview');
   const [bookingFilter, setBookingFilter] = useState<string>('All');
+  const [onlyMine, setOnlyMine] = useState(false);
   const [bookingSearch, setBookingSearch] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [statusError, setStatusError] = useState('');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  // Public booking profile state
+  const [studioSpecialty, setStudioSpecialty] = useState(user.studioSpecialty || 'Weddings & Events');
+  const [studioCity, setStudioCity] = useState(user.studioCity || 'Available Nationwide');
+  const [experienceYears, setExperienceYears] = useState(user.experienceYears ?? 4);
+  const [studioBio, setStudioBio] = useState(user.studioBio || '');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   // Delivery upload state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -90,6 +100,7 @@ export function PhotographerDashboardView({
   const filteredBookings = useMemo(() => {
     const q = bookingSearch.trim().toLowerCase();
     return bookings.filter((b) => {
+      if (onlyMine && b.photographerId !== user.id) return false;
       if (bookingFilter !== 'All' && b.status !== bookingFilter) return false;
       if (
         q &&
@@ -102,7 +113,28 @@ export function PhotographerDashboardView({
       }
       return true;
     });
-  }, [bookings, bookingFilter, bookingSearch]);
+  }, [bookings, bookingFilter, bookingSearch, onlyMine, user.id]);
+
+  const handleSaveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    setStatusMessage('');
+    setStatusError('');
+    setSavingProfile(true);
+    try {
+      const res = await api.updateStudioProfile(token, {
+        studioSpecialty,
+        studioCity,
+        studioBio,
+        experienceYears,
+      });
+      onProfileUpdated(res.user);
+      setStatusMessage('Public photographer profile updated. Clients now see these details when booking.');
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Unable to save studio profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const clientBookings = useMemo(
     () => bookings.filter((b) => b.userId === selectedClientId),
@@ -285,6 +317,9 @@ export function PhotographerDashboardView({
                   <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {formatCurrency(studio?.stats.totalRevenueUsd ?? 0)}
                   </p>
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
+                    {formatCurrency(studio?.stats.collectedRevenueUsd ?? 0)} collected
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Archive Stored</p>
@@ -366,6 +401,89 @@ export function PhotographerDashboardView({
                   )}
                 </div>
               </div>
+
+              {/* Public Booking Profile Editor */}
+              <form
+                onSubmit={handleSaveProfile}
+                className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-6 space-y-4"
+              >
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
+                    Your Public Booking Profile
+                  </h2>
+                  <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                    These details are shown to clients when they choose their preferred photographer during booking.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1">
+                    <label htmlFor="prof-specialty" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                      Specialty
+                    </label>
+                    <input
+                      id="prof-specialty"
+                      type="text"
+                      value={studioSpecialty}
+                      onChange={(e) => setStudioSpecialty(e.target.value)}
+                      placeholder="Weddings & Portraits"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="prof-city" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                      City / Region
+                    </label>
+                    <input
+                      id="prof-city"
+                      type="text"
+                      value={studioCity}
+                      onChange={(e) => setStudioCity(e.target.value)}
+                      placeholder="Hyderabad"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="prof-exp" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                      Years of Experience
+                    </label>
+                    <input
+                      id="prof-exp"
+                      type="number"
+                      min={0}
+                      max={60}
+                      value={experienceYears}
+                      onChange={(e) => setExperienceYears(Number(e.target.value) || 0)}
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="prof-bio" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                    Short Bio <span className="font-normal text-[#71717A] dark:text-[#8B8B96]">(optional)</span>
+                  </label>
+                  <input
+                    id="prof-bio"
+                    type="text"
+                    maxLength={240}
+                    value={studioBio}
+                    onChange={(e) => setStudioBio(e.target.value)}
+                    placeholder="Editorial wedding & portrait photographer focused on natural light."
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                  />
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="px-4 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    {savingProfile ? 'Saving Profile...' : 'Save Public Profile'}
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 
@@ -387,21 +505,35 @@ export function PhotographerDashboardView({
                   />
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg overflow-x-auto max-w-full">
-                  {(['All', ...STATUS_OPTIONS] as const).map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setBookingFilter(status)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        bookingFilter === status
-                          ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
-                          : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5]'
-                      }`}
-                    >
-                      {status}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyMine((prev) => !prev)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
+                      onlyMine
+                        ? 'bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] border-[#0D0D0F] dark:border-white'
+                        : 'bg-white dark:bg-[#141417] text-[#52525B] dark:text-[#A1A1AA] border-[#D4D4D8] dark:border-[#3F3F46] hover:border-[#0D0D0F] dark:hover:border-white'
+                    }`}
+                  >
+                    Requested for me
+                  </button>
+
+                  <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg overflow-x-auto max-w-full">
+                    {(['All', ...STATUS_OPTIONS] as const).map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setBookingFilter(status)}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          bookingFilter === status
+                            ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                            : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+                        }`}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -421,6 +553,18 @@ export function PhotographerDashboardView({
                           <span className="font-mono text-[#0D0D0F] dark:text-[#F4F4F5]">{b.referenceCode}</span>
                           {' · '}
                           {b.userName} ({b.userEmail})
+                          {' · '}
+                          <span
+                            className={
+                              b.paymentStatus === 'Paid'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }
+                          >
+                            {b.paymentStatus === 'Paid'
+                              ? `Paid via ${b.payment?.methodLabel || 'Online'}`
+                              : 'Unpaid'}
+                          </span>
                         </p>
                         <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
                           {b.eventTitle}
@@ -431,6 +575,7 @@ export function PhotographerDashboardView({
                             ? ` (${formatDurationLabel(b.durationHours)}${b.isCustomDuration ? ', custom' : ''})`
                             : ''}{' '}
                           · {b.location}
+                          {b.photographerName ? ` · Assigned: ${b.photographerName}` : ''}
                         </p>
                         <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] break-all">
                           s3://{b.s3Prefix}

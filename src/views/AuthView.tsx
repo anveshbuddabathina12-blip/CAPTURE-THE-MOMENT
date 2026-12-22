@@ -1,14 +1,76 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Camera, Eye, EyeOff, Users } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, Camera, Eye, EyeOff, KeyRound, Users } from 'lucide-react';
 import { SmartImage } from '../components/SmartImage';
 import { api } from '../lib/api';
-import type { PortalStatus, PortalType, PublicUser } from '../types';
+import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
+import type {
+  OAuthProvider,
+  OAuthProviderAvailability,
+  PortalStatus,
+  PortalType,
+  PublicUser,
+} from '../types';
+
+type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 interface AuthViewProps {
   initialPortal?: PortalType | null;
   initialMode?: 'login' | 'register';
   contextMessage?: string;
   onAuthenticated: (user: PublicUser, token: string) => void;
+}
+
+const SOCIAL_PROVIDERS: {
+  id: OAuthProvider;
+  label: string;
+}[] = [
+  { id: 'google', label: 'Google' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'github', label: 'GitHub' },
+];
+
+function ProviderLogo({ provider }: { provider: OAuthProvider }) {
+  if (provider === 'google') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+        <path
+          fill="#4285F4"
+          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1Z"
+        />
+        <path
+          fill="#34A853"
+          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"
+        />
+        <path
+          fill="#FBBC05"
+          d="M5.84 14.09a6.6 6.6 0 0 1 0-4.18V7.07H2.18a11 11 0 0 0 0 9.86l3.66-2.84Z"
+        />
+        <path
+          fill="#EA4335"
+          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z"
+        />
+      </svg>
+    );
+  }
+  if (provider === 'facebook') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+        <path
+          fill="#1877F2"
+          d="M24 12a12 12 0 1 0-13.88 11.86v-8.39H7.08V12h3.04V9.36c0-3 1.79-4.66 4.53-4.66 1.31 0 2.68.23 2.68.23v2.95h-1.51c-1.49 0-1.95.92-1.95 1.87V12h3.32l-.53 3.47h-2.79v8.39A12 12 0 0 0 24 12Z"
+        />
+        <path
+          fill="#FFFFFF"
+          d="m16.67 15.47.53-3.47h-3.32V9.75c0-.95.46-1.87 1.95-1.87h1.51V4.93s-1.37-.23-2.68-.23c-2.74 0-4.53 1.66-4.53 4.66V12H7.08v3.47h3.04v8.39a12.1 12.1 0 0 0 3.76 0v-8.39h2.79Z"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 fill-current" aria-hidden="true">
+      <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03a9.58 9.58 0 0 1 5 0c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+    </svg>
+  );
 }
 
 export function AuthView({
@@ -18,17 +80,35 @@ export function AuthView({
   onAuthenticated,
 }: AuthViewProps) {
   const [selectedPortal, setSelectedPortal] = useState<PortalType | null>(initialPortal);
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null);
+  const [oauthProviders, setOAuthProviders] = useState<OAuthProviderAvailability | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [accessCode, setAccessCode] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [oauthLoading, setOAuthLoading] = useState<OAuthProvider | null>(null);
   const [error, setError] = useState('');
+  const [statusMessage, setStatusMessage] = useState('');
+
+  const popupRef = useRef<Window | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const clearPopupWatcher = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    popupRef.current = null;
+  }, []);
 
   useEffect(() => {
     setSelectedPortal(initialPortal);
@@ -39,22 +119,126 @@ export function AuthView({
       .getPortalStatus()
       .then(setPortalStatus)
       .catch(() => setPortalStatus(null));
+    api
+      .getOAuthProviders()
+      .then((res) => setOAuthProviders(res.providers))
+      .catch(() => setOAuthProviders(null));
   }, []);
+
+  // Listen for exact same-origin postMessage from OAuth popup
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      if (!isTrustedOAuthOrigin(event.origin)) return;
+      if (!popupRef.current || event.source !== popupRef.current) return;
+      const data = event.data as { type?: string; error?: string } | null;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'OAUTH_AUTH_SUCCESS') {
+        clearPopupWatcher();
+        setError('');
+        try {
+          const res = await api.completeOAuthLogin();
+          onAuthenticated(res.user, res.token);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Unable to finish sign-in.');
+        } finally {
+          setOAuthLoading(null);
+        }
+      } else if (data.type === 'OAUTH_AUTH_ERROR') {
+        clearPopupWatcher();
+        setOAuthLoading(null);
+        setError(data.error || 'Social sign-in could not be completed.');
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      clearPopupWatcher();
+    };
+  }, [clearPopupWatcher, onAuthenticated]);
 
   const choosePortal = (portal: PortalType) => {
     setSelectedPortal(portal);
+    setMode('login');
     setError('');
+    setStatusMessage('');
     setPassword('');
     setAccessCode('');
+    setResetToken('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+  };
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setError('');
+    setStatusMessage('');
+    setShowPassword(false);
+  };
+
+  const handleSocialSignIn = async (provider: OAuthProvider) => {
+    if (!selectedPortal || oauthLoading || submitting) return;
+    setError('');
+    setStatusMessage('');
+    setOAuthLoading(provider);
+
+    try {
+      const { url } = await api.getOAuthUrl(provider, selectedPortal);
+      const width = 520;
+      const height = 660;
+      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+      const popup = window.open(
+        url,
+        'cm_oauth_popup',
+        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
+
+      if (!popup) {
+        setOAuthLoading(null);
+        setError('Your browser blocked the sign-in popup. Please allow popups and try again.');
+        return;
+      }
+
+      clearPopupWatcher();
+      popupRef.current = popup;
+      pollTimerRef.current = window.setInterval(() => {
+        if (!popupRef.current || popupRef.current.closed) {
+          clearPopupWatcher();
+          setOAuthLoading((current) => (current === provider ? null : current));
+        }
+      }, 500);
+    } catch (err) {
+      setOAuthLoading(null);
+      setError(err instanceof Error ? err.message : 'Social sign-in is not available right now.');
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedPortal) return;
     setError('');
+    setStatusMessage('');
     setSubmitting(true);
+
     try {
-      if (mode === 'register') {
+      if (mode === 'forgot') {
+        const res = await api.forgotPassword({ email, portal: selectedPortal });
+        setStatusMessage(res.message);
+      } else if (mode === 'reset') {
+        if (newPassword !== confirmNewPassword) {
+          setError('Passwords do not match.');
+          return;
+        }
+        const res = await api.resetPassword({ token: resetToken, newPassword });
+        setResetToken('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        setPassword('');
+        setMode('login');
+        setStatusMessage(res.message);
+      } else if (mode === 'register') {
         const res = await api.register({
           fullName,
           email,
@@ -167,8 +351,41 @@ export function AuthView({
     );
   }
 
-  // Step 2: Dedicated Portal Sign-In / Register Form
+  // Step 2: Dedicated Portal Sign-In / Register / Recovery Form
   const isPhotographer = selectedPortal === 'photographer';
+  const showTabs = mode === 'login' || mode === 'register';
+  const showSocialButtons =
+    mode === 'login' ||
+    (mode === 'register' && (!isPhotographer || Boolean(portalStatus?.firstRunOpen)));
+
+  const heading =
+    mode === 'forgot'
+      ? 'Reset password'
+      : mode === 'reset'
+        ? 'Set new password'
+        : mode === 'register'
+          ? isPhotographer
+            ? 'Studio registration'
+            : 'Create client account'
+          : isPhotographer
+            ? 'Studio sign in'
+            : 'Client sign in';
+
+  const inputClass = isPhotographer
+    ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
+    : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]';
+
+  const labelClass = isPhotographer
+    ? 'text-white/85'
+    : 'text-[#0D0D0F] dark:text-[#F4F4F5]';
+
+  const subtleTextClass = isPhotographer
+    ? 'text-white/60'
+    : 'text-[#71717A] dark:text-[#8B8B96]';
+
+  const anySocialConfigured = oauthProviders
+    ? SOCIAL_PROVIDERS.some((p) => oauthProviders[p.id])
+    : true;
 
   return (
     <div className="animate-view-enter max-w-[1160px] mx-auto px-6 py-12 lg:py-16">
@@ -180,7 +397,7 @@ export function AuthView({
         }`}
       >
         {/* Visual column */}
-        <div className="hidden lg:block lg:col-span-6 relative bg-[#18181B] min-h-[600px]">
+        <div className="hidden lg:block lg:col-span-6 relative bg-[#18181B] min-h-[640px]">
           <SmartImage
             src={
               isPhotographer
@@ -209,13 +426,18 @@ export function AuthView({
 
         {/* Form column */}
         <div className="lg:col-span-6 p-8 md:p-12 flex flex-col justify-center">
-          <div className="max-w-sm w-full mx-auto space-y-6">
+          <div className="max-w-sm w-full mx-auto space-y-5">
             <div className="flex items-center justify-between gap-4">
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedPortal(null);
-                  setError('');
+                  if (mode === 'forgot' || mode === 'reset') {
+                    switchMode('login');
+                  } else {
+                    setSelectedPortal(null);
+                    setError('');
+                    setStatusMessage('');
+                  }
                 }}
                 className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isPhotographer
@@ -224,7 +446,7 @@ export function AuthView({
                 }`}
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                Switch portal
+                {mode === 'forgot' || mode === 'reset' ? 'Back to sign in' : 'Switch portal'}
               </button>
               <span
                 className={`inline-flex items-center gap-1.5 text-xs font-medium ${
@@ -246,16 +468,22 @@ export function AuthView({
                   isPhotographer ? 'text-white' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'
                 }`}
               >
-                {mode === 'login'
-                  ? isPhotographer
-                    ? 'Studio sign in'
-                    : 'Client sign in'
-                  : isPhotographer
-                    ? 'Studio registration'
-                    : 'Create client account'}
+                {heading}
               </h1>
-              {contextMessage && !isPhotographer && (
-                <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] leading-relaxed">{contextMessage}</p>
+              {contextMessage && !isPhotographer && showTabs && (
+                <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] leading-relaxed">
+                  {contextMessage}
+                </p>
+              )}
+              {mode === 'forgot' && (
+                <p className={`text-xs leading-relaxed ${subtleTextClass}`}>
+                  Enter the email address for your {isPhotographer ? 'studio' : 'client'} account to request a single-use password reset code.
+                </p>
+              )}
+              {mode === 'reset' && (
+                <p className={`text-xs leading-relaxed ${subtleTextClass}`}>
+                  Paste your single-use reset code and choose a new password (8 or more characters).
+                </p>
               )}
               {isPhotographer && mode === 'register' && portalStatus?.firstRunOpen && (
                 <p className="text-xs text-[#93C5FD] leading-relaxed">
@@ -264,58 +492,51 @@ export function AuthView({
               )}
             </div>
 
-            {/* Segmented mode toggle */}
-            <div
-              className={`grid grid-cols-2 p-1 rounded-lg ${
-                isPhotographer ? 'bg-white/10' : 'bg-[#F7F7F8] dark:bg-[#1C1C21]'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError('');
-                }}
-                className={`py-2 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  mode === 'login'
-                    ? isPhotographer
-                      ? 'bg-white text-[#0D0D0F]'
-                      : 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
-                    : isPhotographer
-                      ? 'text-white/70 hover:text-white'
-                      : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+            {/* Segmented Sign In / Register toggle */}
+            {showTabs && (
+              <div
+                className={`grid grid-cols-2 p-1 rounded-lg ${
+                  isPhotographer ? 'bg-white/10' : 'bg-[#F7F7F8] dark:bg-[#1C1C21]'
                 }`}
               >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError('');
-                }}
-                className={`py-2 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  mode === 'register'
-                    ? isPhotographer
-                      ? 'bg-white text-[#0D0D0F]'
-                      : 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
-                    : isPhotographer
-                      ? 'text-white/70 hover:text-white'
-                      : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
-                }`}
-              >
-                Register
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className={`py-2 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    mode === 'login'
+                      ? isPhotographer
+                        ? 'bg-white text-[#0D0D0F]'
+                        : 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                      : isPhotographer
+                        ? 'text-white/70 hover:text-white'
+                        : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode('register')}
+                  className={`py-2 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    mode === 'register'
+                      ? isPhotographer
+                        ? 'bg-white text-[#0D0D0F]'
+                        : 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                      : isPhotographer
+                        ? 'text-white/70 hover:text-white'
+                        : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+                  }`}
+                >
+                  Register
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === 'register' && (
                 <>
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="auth-name"
-                      className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
-                    >
+                    <label htmlFor="auth-name" className={`block text-xs font-medium ${labelClass}`}>
                       Full Name
                     </label>
                     <input
@@ -325,97 +546,161 @@ export function AuthView({
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder={isPhotographer ? 'Julian Mercer' : 'Claire Bennett'}
-                      className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
-                        isPhotographer
-                          ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                          : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
-                      }`}
+                      className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="auth-phone"
-                      className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
-                    >
+                    <label htmlFor="auth-phone" className={`block text-xs font-medium ${labelClass}`}>
                       Phone Number{' '}
-                      <span className={isPhotographer ? 'text-white/45 font-normal' : 'text-[#71717A] dark:text-[#8B8B96] font-normal'}>
-                        (optional)
-                      </span>
+                      <span className={`${subtleTextClass} font-normal`}>(optional)</span>
                     </label>
                     <input
                       id="auth-phone"
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+1 (555) 234-8910"
-                      className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
-                        isPhotographer
-                          ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                          : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
-                      }`}
+                      placeholder="+91 98765 43210"
+                      className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
                     />
                   </div>
                 </>
               )}
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="auth-email"
-                  className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
-                >
-                  {isPhotographer ? 'Studio Email Address' : 'Email Address'}
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={isPhotographer ? 'photographer@studio.com' : 'you@example.com'}
-                  className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
-                    isPhotographer
-                      ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                      : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
-                  }`}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="auth-password"
-                  className={`block text-xs font-medium ${isPhotographer ? 'text-white/85' : 'text-[#0D0D0F] dark:text-[#F4F4F5]'}`}
-                >
-                  Password
-                </label>
-                <div className="relative">
+              {mode !== 'reset' && (
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-email" className={`block text-xs font-medium ${labelClass}`}>
+                    {isPhotographer ? 'Studio Email Address' : 'Email Address'}
+                  </label>
                   <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
+                    id="auth-email"
+                    type="email"
                     required
-                    minLength={mode === 'register' ? 8 : 1}
-                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter your password'}
-                    className={`w-full px-3.5 py-2.5 pr-10 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${
-                      isPhotographer
-                        ? 'bg-[#18181B] border-[#3F3F46] text-white placeholder:text-white/35'
-                        : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] placeholder:text-[#A1A1AA] dark:placeholder:text-[#71717A]'
-                    }`}
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={isPhotographer ? 'photographer@studio.com' : 'you@example.com'}
+                    className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 ${
-                      isPhotographer ? 'text-white/55 hover:text-white' : 'text-[#71717A] dark:text-[#8B8B96] hover:text-[#0D0D0F] dark:hover:text-white'
-                    }`}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
                 </div>
-              </div>
+              )}
+
+              {showTabs && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="auth-password" className={`block text-xs font-medium ${labelClass}`}>
+                      Password
+                    </label>
+                    {mode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => switchMode('forgot')}
+                        className={`text-xs font-medium transition-colors cursor-pointer ${
+                          isPhotographer
+                            ? 'text-[#60A5FA] hover:text-[#93C5FD]'
+                            : 'text-[#1D4ED8] dark:text-[#60A5FA] hover:underline'
+                        }`}
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={mode === 'register' ? 8 : 1}
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        mode === 'register' ? 'At least 8 characters' : 'Enter your password'
+                      }
+                      className={`w-full px-3.5 py-2.5 pr-10 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer ${
+                        isPhotographer
+                          ? 'text-white/55 hover:text-white'
+                          : 'text-[#71717A] dark:text-[#8B8B96] hover:text-[#0D0D0F] dark:hover:text-white'
+                      }`}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {mode === 'reset' && (
+                <>
+                  <div className="space-y-1.5">
+                    <label htmlFor="reset-token" className={`block text-xs font-medium ${labelClass}`}>
+                      Reset Code
+                    </label>
+                    <input
+                      id="reset-token"
+                      type="text"
+                      required
+                      value={resetToken}
+                      onChange={(e) => setResetToken(e.target.value)}
+                      placeholder="Paste your single-use reset code"
+                      className={`w-full px-3.5 py-2.5 text-sm border rounded-md font-mono focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="reset-new-password" className={`block text-xs font-medium ${labelClass}`}>
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="reset-new-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        className={`w-full px-3.5 py-2.5 pr-10 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer ${
+                          isPhotographer
+                            ? 'text-white/55 hover:text-white'
+                            : 'text-[#71717A] dark:text-[#8B8B96] hover:text-[#0D0D0F] dark:hover:text-white'
+                        }`}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="reset-confirm-password"
+                      className={`block text-xs font-medium ${labelClass}`}
+                    >
+                      Confirm New Password
+                    </label>
+                    <input
+                      id="reset-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="Re-enter your new password"
+                      className={`w-full px-3.5 py-2.5 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] ${inputClass}`}
+                    />
+                  </div>
+                </>
+              )}
 
               {isPhotographer && mode === 'register' && portalStatus?.requiresAccessCode && (
                 <div className="space-y-1.5">
@@ -434,10 +719,23 @@ export function AuthView({
                 </div>
               )}
 
+              {statusMessage && (
+                <p
+                  role="status"
+                  className={`text-xs rounded-md px-3 py-2 border leading-relaxed ${
+                    isPhotographer
+                      ? 'text-emerald-200 bg-emerald-950/50 border-emerald-800/70'
+                      : 'text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900/70'
+                  }`}
+                >
+                  {statusMessage}
+                </p>
+              )}
+
               {error && (
                 <p
                   role="alert"
-                  className={`text-xs rounded-md px-3 py-2 border ${
+                  className={`text-xs rounded-md px-3 py-2 border leading-relaxed ${
                     isPhotographer
                       ? 'text-red-200 bg-red-950/60 border-red-800/70'
                       : 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900/70'
@@ -449,7 +747,7 @@ export function AuthView({
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || oauthLoading !== null}
                 className={`w-full py-2.5 px-4 text-sm font-medium rounded-md disabled:opacity-60 transition-colors cursor-pointer ${
                   isPhotographer
                     ? 'text-[#0D0D0F] bg-white hover:bg-[#1D4ED8] hover:text-white'
@@ -457,18 +755,92 @@ export function AuthView({
                 }`}
               >
                 {submitting
-                  ? mode === 'login'
-                    ? 'Signing in...'
-                    : 'Creating account...'
-                  : mode === 'login'
-                    ? isPhotographer
-                      ? 'Sign In to Studio'
-                      : 'Sign In as Client'
-                    : isPhotographer
-                      ? 'Register Photographer Account'
-                      : 'Create Client Account'}
+                  ? mode === 'forgot'
+                    ? 'Requesting code...'
+                    : mode === 'reset'
+                      ? 'Updating password...'
+                      : mode === 'login'
+                        ? 'Signing in...'
+                        : 'Creating account...'
+                  : mode === 'forgot'
+                    ? 'Send Reset Code'
+                    : mode === 'reset'
+                      ? 'Update Password'
+                      : mode === 'login'
+                        ? isPhotographer
+                          ? 'Sign In to Studio'
+                          : 'Sign In as Client'
+                        : isPhotographer
+                          ? 'Register Photographer Account'
+                          : 'Create Client Account'}
               </button>
             </form>
+
+            {mode === 'forgot' && (
+              <div className="flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => switchMode('reset')}
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    isPhotographer
+                      ? 'text-[#60A5FA] hover:text-[#93C5FD]'
+                      : 'text-[#1D4ED8] dark:text-[#60A5FA] hover:underline'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                  Already have a reset code?
+                </button>
+              </div>
+            )}
+
+            {/* Social Sign-In Options (Google, Facebook, GitHub) */}
+            {showSocialButtons && (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`h-px flex-1 ${
+                      isPhotographer ? 'bg-[#27272A]' : 'bg-[#E4E4E7] dark:bg-[#27272A]'
+                    }`}
+                  />
+                  <span className={`text-[11px] font-medium ${subtleTextClass}`}>
+                    Or continue with
+                  </span>
+                  <span
+                    className={`h-px flex-1 ${
+                      isPhotographer ? 'bg-[#27272A]' : 'bg-[#E4E4E7] dark:bg-[#27272A]'
+                    }`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  {SOCIAL_PROVIDERS.map((provider) => {
+                    const isLoading = oauthLoading === provider.id;
+                    return (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        disabled={submitting || oauthLoading !== null}
+                        onClick={() => handleSocialSignIn(provider.id)}
+                        className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-medium border rounded-md transition-colors disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
+                          isPhotographer
+                            ? 'bg-[#18181B] border-[#3F3F46] text-white hover:bg-[#27272A] hover:border-[#52525B]'
+                            : 'bg-white dark:bg-[#1C1C21] border-[#D4D4D8] dark:border-[#3F3F46] text-[#0D0D0F] dark:text-[#F4F4F5] hover:bg-[#F7F7F8] dark:hover:bg-[#27272A]'
+                        }`}
+                      >
+                        <ProviderLogo provider={provider.id} />
+                        <span>{isLoading ? '...' : provider.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!anySocialConfigured && (
+                  <p className={`text-[11px] leading-relaxed ${subtleTextClass}`}>
+                    Add OAuth client keys in Settings &gt; Secrets to enable Google, Facebook, or GitHub sign-in.
+                  </p>
+                )}
+              </div>
+            )}
 
             <p className={`text-[11px] leading-relaxed ${isPhotographer ? 'text-white/50' : 'text-[#71717A] dark:text-[#8B8B96]'}`}>
               Passwords are salted and hashed server-side with scrypt. Session tokens remain strictly in memory during your visit.

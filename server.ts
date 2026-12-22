@@ -1,11 +1,13 @@
 import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createServer as createViteServer } from 'vite';
-import { authenticateBearerToken, revokeSessionToken } from './server/auth.ts';
+import { authenticateBearerToken, revokeSessionToken, toPublicUser } from './server/auth.ts';
 import {
+  dbFindUserById,
   readLocalPhotoObject,
   sanitizeFilename,
   verifyObjectSignature,
@@ -15,19 +17,40 @@ import {
   handleCreateBooking,
   handleDeleteBooking,
   handleDeletePhoto,
+  handleForgotPassword,
   handleGetArchitectureSummary,
   handleGetPhotoSignedUrl,
   handleGetPortalStatus,
   handleListBookings,
+  handleListPhotographers,
   handleListPhotos,
   handleLogin,
+  handleOAuthSignIn,
+  handlePayBooking,
   handleRegister,
+  handleResetPassword,
   handleStudioDeliverPhotos,
   handleStudioOverview,
   handleStudioUpdateBookingStatus,
   handleUpdateBookingStatus,
+  handleUpdatePhotographerProfile,
   handleUploadPhotos,
 } from './server/lambdaHandlers.ts';
+import {
+  OAUTH_HANDOFF_COOKIE_NAME,
+  OAUTH_STATE_COOKIE_NAME,
+  buildAuthorizeUrl,
+  consumeOAuthHandoff,
+  consumeOAuthState,
+  createOAuthState,
+  exchangeCodeAndFetchProfile,
+  getConfiguredProviders,
+  getProviderCredentials,
+  isAllowedRequestOrigin,
+  isSupportedProvider,
+  renderOAuthCallbackHtml,
+  saveOAuthHandoff,
+} from './server/oauthHelpers.ts';
 import type { PublicUser } from './server/types.ts';
 
 interface AuthenticatedRequest extends Request {
@@ -39,6 +62,7 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
+app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
 
 const ALLOWED_IMAGE_MIME = new Set([
@@ -97,7 +121,20 @@ async function requirePhotographer(req: AuthenticatedRequest, res: Response, nex
 
 // Public packages catalog
 app.get('/api/packages', (_req, res) => {
-  res.json({ packages: PHOTOGRAPHY_PACKAGES });
+  res.json({
+    packages: PHOTOGRAPHY_PACKAGES,
+    merchantUpiId: (process.env['STUDIO_UPI_ID'] || '').trim() || 'capturingmoments@okaxis',
+  });
+});
+
+// Public photographer directory (safe profile fields only; never email/phone/hashes)
+app.get('/api/photographers', async (_req, res, next) => {
+  try {
+    const result = await handleListPhotographers();
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Public portal setup status (no secrets exposed)
@@ -135,6 +172,186 @@ app.post('/api/auth/logout', (req, res) => {
     revokeSessionToken(auth.slice('Bearer '.length).trim());
   }
   res.json({ signedOut: true });
+});
+
+app.post('/api/auth/forgot-password', async (req, res, next) => {
+  try {
+    const result = await handleForgotPassword(req.body ?? {});
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res, next) => {
+  try {
+    const result = await handleResetPassword(req.body ?? {});
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 3P OAuth availability (booleans only, never exposes secrets)
+app.get('/api/auth/oauth/providers', (_req, res) => {
+  res.json({ providers: getConfiguredProviders() });
+});
+
+// Build direct provider authorization URL & bind CSRF nonce cookie
+app.get('/api/auth/oauth/:provider/url', (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (!isSupportedProvider(provider)) {
+    res.status(400).json({ error: 'Unsupported sign-in provider.' });
+    return;
+  }
+
+  const portal = req.query.portal === 'photographer' ? 'photographer' : 'client';
+  if (!getProviderCredentials(provider)) {
+    const label =
+      provider === 'google' ? 'Google' : provider === 'facebook' ? 'Facebook' : 'GitHub';
+    const envPrefix = provider.toUpperCase();
+    res.status(400).json({
+      error: `${label} sign-in isn't configured yet. Add ${envPrefix}_CLIENT_ID and ${envPrefix}_CLIENT_SECRET in Settings > Secrets.`,
+    });
+    return;
+  }
+
+  try {
+    const { state, nonce } = createOAuthState(provider, portal);
+    const url = buildAuthorizeUrl(provider, state);
+    res.cookie(OAUTH_STATE_COOKIE_NAME, nonce, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/auth/callback',
+      maxAge: 10 * 60 * 1000,
+    });
+    res.json({ url });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Unable to start social sign-in.',
+    });
+  }
+});
+
+// OAuth callback route (accepts both /auth/callback and /auth/callback/)
+app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  const clearNonceCookie = () =>
+    res.clearCookie(OAUTH_STATE_COOKIE_NAME, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/auth/callback',
+    });
+
+  const providerError = req.query.error ? String(req.query.error_description || req.query.error) : '';
+  if (providerError) {
+    clearNonceCookie();
+    res.status(400).send(renderOAuthCallbackHtml(false, providerError));
+    return;
+  }
+
+  const code = String(req.query.code || '');
+  const state = String(req.query.state || '');
+  const cookieNonce =
+    typeof req.cookies?.[OAUTH_STATE_COOKIE_NAME] === 'string'
+      ? req.cookies[OAUTH_STATE_COOKIE_NAME]
+      : undefined;
+
+  const validated = consumeOAuthState(state, cookieNonce);
+  clearNonceCookie();
+
+  if (!validated || !code) {
+    res
+      .status(400)
+      .send(renderOAuthCallbackHtml(false, 'Your sign-in session expired or could not be verified.'));
+    return;
+  }
+
+  try {
+    const profile = await exchangeCodeAndFetchProfile(validated.provider, code);
+    const result = await handleOAuthSignIn({
+      provider: validated.provider,
+      email: profile.email,
+      fullName: profile.fullName,
+      portal: validated.portal,
+    });
+
+    const sessionToken =
+      result.statusCode === 200 && 'token' in result.body && typeof result.body.token === 'string'
+        ? result.body.token
+        : '';
+    const sessionUser =
+      result.statusCode === 200 && 'user' in result.body && result.body.user
+        ? result.body.user
+        : null;
+
+    if (!sessionToken || !sessionUser) {
+      const errMsg =
+        'error' in result.body && typeof result.body.error === 'string'
+          ? result.body.error
+          : 'Unable to complete sign-in.';
+      res.status(400).send(renderOAuthCallbackHtml(false, errMsg));
+      return;
+    }
+
+    const handoffId = saveOAuthHandoff(sessionToken, sessionUser.id);
+    res.cookie(OAUTH_HANDOFF_COOKIE_NAME, handoffId, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/',
+      maxAge: 60 * 1000,
+    });
+    res.status(200).send(renderOAuthCallbackHtml(true));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to complete social sign-in.';
+    res.status(500).send(renderOAuthCallbackHtml(false, message));
+  }
+});
+
+// Single-use cookie-to-Bearer handoff after OAUTH_AUTH_SUCCESS postMessage
+app.post('/api/auth/oauth/complete', async (req, res, next) => {
+  try {
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (!isAllowedRequestOrigin(originHeader)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
+
+    const handoffId =
+      typeof req.cookies?.[OAUTH_HANDOFF_COOKIE_NAME] === 'string'
+        ? req.cookies[OAUTH_HANDOFF_COOKIE_NAME]
+        : undefined;
+
+    res.clearCookie(OAUTH_HANDOFF_COOKIE_NAME, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/',
+    });
+
+    const handoff = consumeOAuthHandoff(handoffId);
+    if (!handoff) {
+      res.status(401).json({ error: 'Sign-in handoff expired. Please try again.' });
+      return;
+    }
+
+    const user = await dbFindUserById(handoff.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Account was not found.' });
+      return;
+    }
+
+    res.json({
+      user: toPublicUser(user),
+      token: handoff.token,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -176,6 +393,24 @@ app.patch('/api/bookings/:id', requireAuth, async (req: AuthenticatedRequest, re
 app.delete('/api/bookings/:id', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const result = await handleDeleteBooking(req.user!, String(req.params.id));
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/bookings/:id/pay', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handlePayBooking(req.user!, String(req.params.id), {
+      method: req.body?.method,
+      upiId: req.body?.upiId,
+      upiApp: req.body?.upiApp,
+      utr: req.body?.utr,
+      cardLast4: req.body?.cardLast4,
+      cardBrand: req.body?.cardBrand,
+      cardHolder: req.body?.cardHolder,
+      bankName: req.body?.bankName,
+    });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);
@@ -252,6 +487,20 @@ app.get('/api/cloud/architecture', requireAuth, async (req: AuthenticatedRequest
 app.get('/api/studio/overview', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
   try {
     const result = await handleStudioOverview(req.user!);
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/studio/profile', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleUpdatePhotographerProfile(req.user!, {
+      studioSpecialty: req.body?.studioSpecialty,
+      studioCity: req.body?.studioCity,
+      studioBio: req.body?.studioBio,
+      experienceYears: req.body?.experienceYears,
+    });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);

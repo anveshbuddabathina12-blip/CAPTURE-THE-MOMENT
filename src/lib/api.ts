@@ -1,8 +1,13 @@
 import type {
   ArchitectureSummary,
   BookingRecord,
+  OAuthProvider,
+  OAuthProviderAvailability,
+  PaymentMethod,
+  PaymentRecord,
   PhotoItem,
   PhotographyPackage,
+  PhotographerDirectoryItem,
   PortalStatus,
   PortalType,
   PublicUser,
@@ -32,7 +37,10 @@ async function requestJson<T>(
 
 export const api = {
   getPackages: () =>
-    requestJson<{ packages: PhotographyPackage[] }>('/api/packages'),
+    requestJson<{ packages: PhotographyPackage[]; merchantUpiId?: string }>('/api/packages'),
+
+  getPhotographers: () =>
+    requestJson<{ photographers: PhotographerDirectoryItem[] }>('/api/photographers'),
 
   getPortalStatus: () =>
     requestJson<PortalStatus>('/api/auth/portal-status'),
@@ -61,6 +69,33 @@ export const api = {
       () => ({ signedOut: true })
     ),
 
+  forgotPassword: (payload: { email: string; portal: PortalType }) =>
+    requestJson<{ requested: boolean; emailDeliveryConfigured: boolean; message: string }>(
+      '/api/auth/forgot-password',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  resetPassword: (payload: { token: string; newPassword: string }) =>
+    requestJson<{ reset: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getOAuthProviders: () =>
+    requestJson<{ providers: OAuthProviderAvailability }>('/api/auth/oauth/providers'),
+
+  getOAuthUrl: (provider: OAuthProvider, portal: PortalType) =>
+    requestJson<{ url: string }>(
+      `/api/auth/oauth/${encodeURIComponent(provider)}/url?portal=${encodeURIComponent(portal)}`,
+      { credentials: 'include' }
+    ),
+
+  completeOAuthLogin: () =>
+    requestJson<{ user: PublicUser; token: string }>('/api/auth/oauth/complete', {
+      method: 'POST',
+      credentials: 'include',
+    }),
+
   listBookings: (token: string) =>
     requestJson<{ bookings: BookingRecord[]; lambdaRequestId: string }>(
       '/api/bookings',
@@ -76,6 +111,7 @@ export const api = {
       eventDate: string;
       eventTime: string;
       durationHours?: number;
+      photographerId?: string;
       location: string;
       guestCount: number;
       notes: string;
@@ -102,6 +138,26 @@ export const api = {
     requestJson<{ deleted: boolean }>(
       `/api/bookings/${encodeURIComponent(bookingId)}`,
       { method: 'DELETE' },
+      token
+    ),
+
+  payBooking: (
+    token: string,
+    bookingId: string,
+    payload: {
+      method: PaymentMethod;
+      upiId?: string;
+      upiApp?: string;
+      utr?: string;
+      cardLast4?: string;
+      cardBrand?: string;
+      cardHolder?: string;
+      bankName?: string;
+    }
+  ) =>
+    requestJson<{ booking: BookingRecord; payment: PaymentRecord; lambdaRequestId: string }>(
+      `/api/bookings/${encodeURIComponent(bookingId)}/pay`,
+      { method: 'POST', body: JSON.stringify(payload) },
       token
     ),
 
@@ -139,6 +195,21 @@ export const api = {
 
   getStudioOverview: (token: string) =>
     requestJson<StudioOverview>('/api/studio/overview', {}, token),
+
+  updateStudioProfile: (
+    token: string,
+    payload: {
+      studioSpecialty: string;
+      studioCity: string;
+      studioBio: string;
+      experienceYears: number;
+    }
+  ) =>
+    requestJson<{ user: PublicUser }>(
+      '/api/studio/profile',
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
 
   studioUpdateBookingStatus: (
     token: string,

@@ -1,3 +1,5 @@
+export type AuthProvider = 'password' | 'google' | 'facebook' | 'github';
+
 export interface StoredUser {
   id: string;
   fullName: string;
@@ -6,6 +8,11 @@ export interface StoredUser {
   passwordHash: string;
   passwordSalt: string;
   role: 'client' | 'photographer';
+  authProvider?: AuthProvider;
+  studioSpecialty?: string;
+  studioCity?: string;
+  studioBio?: string;
+  experienceYears?: number;
   s3Prefix: string;
   createdAt: string;
 }
@@ -16,8 +23,39 @@ export interface PublicUser {
   email: string;
   phone: string;
   role: 'client' | 'photographer';
+  authProvider?: AuthProvider;
+  studioSpecialty?: string;
+  studioCity?: string;
+  studioBio?: string;
+  experienceYears?: number;
   s3Prefix: string;
   createdAt: string;
+}
+
+export interface PhotographerDirectoryItem {
+  id: string;
+  fullName: string;
+  studioSpecialty: string;
+  studioCity: string;
+  studioBio: string;
+  experienceYears: number;
+  completedShoots: number;
+}
+
+export type PaymentMethod = 'upi' | 'upi_qr' | 'credit_card' | 'debit_card' | 'net_banking';
+export type PaymentStatus = 'Unpaid' | 'Paid' | 'Refunded';
+
+export interface PaymentRecord {
+  transactionRef: string;
+  method: PaymentMethod;
+  methodLabel: string;
+  summary: string;
+  amountUsd: number;
+  amountInr: number;
+  currency: 'INR';
+  status: 'Paid';
+  paidAt: string;
+  mode: 'demo-checkout';
 }
 
 export interface BookingRecord {
@@ -35,10 +73,14 @@ export interface BookingRecord {
   eventTime: string;
   durationHours?: number;
   isCustomDuration?: boolean;
+  photographerId?: string;
+  photographerName?: string;
   location: string;
   guestCount: number;
   notes: string;
   status: 'Confirmed' | 'Pending' | 'Completed' | 'Cancelled';
+  paymentStatus?: PaymentStatus;
+  payment?: PaymentRecord;
   s3Prefix: string;
   createdAt: string;
   updatedAt: string;
@@ -72,6 +114,14 @@ export interface SessionRecord {
   userId: string;
   createdAt: string;
   expiresAt: string;
+}
+
+export interface PasswordResetRecord {
+  tokenHash: string;
+  userId: string;
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string;
 }
 
 export interface LambdaExecutionContext {

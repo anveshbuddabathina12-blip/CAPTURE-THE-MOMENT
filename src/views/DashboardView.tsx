@@ -37,6 +37,7 @@ interface DashboardViewProps {
   onPhotoDeleted: (photoId: string) => void;
   onBookingUpdated: (booking: BookingRecord) => void;
   onBookingDeleted: (bookingId: string) => void;
+  onPayBooking: (booking: BookingRecord) => void;
 }
 
 const TABS: { id: DashboardTab; label: string }[] = [
@@ -63,6 +64,7 @@ export function DashboardView({
   onPhotoDeleted,
   onBookingUpdated,
   onBookingDeleted,
+  onPayBooking,
 }: DashboardViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -436,6 +438,22 @@ export function DashboardView({
                           <span className={booking.status === 'Cancelled' ? 'text-red-700 dark:text-red-300' : 'text-[#1D4ED8] dark:text-[#60A5FA]'}>
                             {booking.status}
                           </span>
+                          {' · '}
+                          <span
+                            className={
+                              booking.paymentStatus === 'Paid'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : booking.status === 'Cancelled'
+                                  ? 'text-[#71717A] dark:text-[#8B8B96]'
+                                  : 'text-amber-700 dark:text-amber-400'
+                            }
+                          >
+                            {booking.paymentStatus === 'Paid'
+                              ? `Paid (${booking.payment?.methodLabel || 'Online'})`
+                              : booking.status === 'Cancelled'
+                                ? 'Unpaid'
+                                : 'Payment pending'}
+                          </span>
                         </p>
                         <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
                           {booking.eventTitle}
@@ -446,6 +464,7 @@ export function DashboardView({
                             ? ` (${formatDurationLabel(booking.durationHours)}${booking.isCustomDuration ? ', custom' : ''})`
                             : ''}{' '}
                           · {booking.location}
+                          {booking.photographerName ? ` · Photographer: ${booking.photographerName}` : ''}
                         </p>
                         <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] break-all">
                           s3://{booking.s3Prefix}
@@ -456,12 +475,21 @@ export function DashboardView({
                         <span className="font-mono text-base font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums pr-2">
                           {formatCurrency(booking.priceUsd)}
                         </span>
+                        {booking.paymentStatus !== 'Paid' && booking.status !== 'Cancelled' && (
+                          <button
+                            type="button"
+                            onClick={() => onPayBooking(booking)}
+                            className="px-3.5 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors cursor-pointer"
+                          >
+                            Pay Now
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onInspectConfirmation(booking)}
                           className="px-3.5 py-2 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md hover:bg-[#F7F7F8] dark:hover:bg-[#23232A] dark:bg-[#1C1C21] transition-colors cursor-pointer"
                         >
-                          Confirmation
+                          {booking.paymentStatus === 'Paid' ? 'Receipt' : 'Confirmation'}
                         </button>
                         {booking.status !== 'Cancelled' && (
                           <button

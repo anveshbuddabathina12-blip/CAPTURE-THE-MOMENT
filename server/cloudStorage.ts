@@ -22,6 +22,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type {
   BookingRecord,
+  PasswordResetRecord,
   PhotoRecord,
   SessionRecord,
   StoredUser,
@@ -32,6 +33,7 @@ interface LocalDatabaseSchema {
   bookings: BookingRecord[];
   photos: PhotoRecord[];
   sessions: SessionRecord[];
+  resetTokens: PasswordResetRecord[];
 }
 
 const DATA_ROOT = path.resolve(process.cwd(), 'data');
@@ -51,6 +53,7 @@ function ensureLocalStorageDirs(): void {
       bookings: [],
       photos: [],
       sessions: [],
+      resetTokens: [],
     };
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), 'utf8');
   }
@@ -158,9 +161,10 @@ function readLocalDb(): LocalDatabaseSchema {
       bookings: Array.isArray(parsed.bookings) ? parsed.bookings : [],
       photos: Array.isArray(parsed.photos) ? parsed.photos : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      resetTokens: Array.isArray(parsed.resetTokens) ? parsed.resetTokens : [],
     };
   } catch {
-    return { users: [], bookings: [], photos: [], sessions: [] };
+    return { users: [], bookings: [], photos: [], sessions: [], resetTokens: [] };
   }
 }
 
@@ -362,6 +366,114 @@ export function dbDeleteSession(tokenHash: string): void {
   writeLocalDb(db);
 }
 
+export function dbRevokeAllUserSessions(userId: string): void {
+  const db = readLocalDb();
+  db.sessions = db.sessions.filter((s) => s.userId !== userId);
+  writeLocalDb(db);
+}
+
+export function dbSavePasswordReset(record: PasswordResetRecord): void {
+  const db = readLocalDb();
+  const now = new Date().toISOString();
+  // Drop expired tokens and invalidate any previous unused tokens for this user
+  db.resetTokens = db.resetTokens.filter(
+    (t) => t.expiresAt > now && !(t.userId === record.userId && !t.usedAt)
+  );
+  db.resetTokens.push(record);
+  writeLocalDb(db);
+}
+
+export function dbFindValidPasswordReset(tokenHash: string): PasswordResetRecord | null {
+  const db = readLocalDb();
+  const now = new Date().toISOString();
+  return (
+    db.resetTokens.find(
+      (t) => t.tokenHash === tokenHash && !t.usedAt && t.expiresAt > now
+    ) ?? null
+  );
+}
+
+export function dbMarkPasswordResetUsed(tokenHash: string): void {
+  const db = readLocalDb();
+  const now = new Date().toISOString();
+  db.resetTokens = db.resetTokens.map((t) =>
+    t.tokenHash === tokenHash ? { ...t, usedAt: now } : t
+  );
+  writeLocalDb(db);
+}
+
+export async function dbUpdateUserPassword(
+  userId: string,
+  passwordHash: string,
+  passwordSalt: string
+): Promise<boolean> {
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    await dynamoDocClient.send(
+      new UpdateCommand({
+        TableName: awsConfig.usersTable,
+        Key: { id: userId },
+        UpdateExpression: 'SET passwordHash = :h, passwordSalt = :s',
+        ConditionExpression: 'attribute_exists(id)',
+        ExpressionAttributeValues: {
+          ':h': passwordHash,
+          ':s': passwordSalt,
+        },
+      })
+    );
+    dbRevokeAllUserSessions(userId);
+    return true;
+  }
+
+  const db = readLocalDb();
+  const idx = db.users.findIndex((u) => u.id === userId);
+  if (idx === -1) return false;
+  db.users[idx] = { ...db.users[idx], passwordHash, passwordSalt };
+  db.sessions = db.sessions.filter((s) => s.userId !== userId);
+  writeLocalDb(db);
+  return true;
+}
+
+export async function dbUpdatePhotographerProfile(
+  userId: string,
+  profile: {
+    studioSpecialty: string;
+    studioCity: string;
+    studioBio: string;
+    experienceYears: number;
+  }
+): Promise<StoredUser | null> {
+  const existing = await dbFindUserById(userId);
+  if (!existing || existing.role !== 'photographer') return null;
+
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    await dynamoDocClient.send(
+      new UpdateCommand({
+        TableName: awsConfig.usersTable,
+        Key: { id: userId },
+        UpdateExpression:
+          'SET studioSpecialty = :sp, studioCity = :ct, studioBio = :bio, experienceYears = :exp',
+        ConditionExpression: '#r = :role',
+        ExpressionAttributeNames: { '#r': 'role' },
+        ExpressionAttributeValues: {
+          ':sp': profile.studioSpecialty,
+          ':ct': profile.studioCity,
+          ':bio': profile.studioBio,
+          ':exp': profile.experienceYears,
+          ':role': 'photographer',
+        },
+      })
+    );
+    return { ...existing, ...profile };
+  }
+
+  const db = readLocalDb();
+  const idx = db.users.findIndex((u) => u.id === userId && u.role === 'photographer');
+  if (idx === -1) return null;
+  db.users[idx] = { ...db.users[idx], ...profile };
+  writeLocalDb(db);
+  return db.users[idx];
+}
+
 // Bookings
 export async function dbCreateBooking(booking: BookingRecord): Promise<void> {
   if (dynamoDocClient && isLiveDynamoConfigured) {
@@ -453,6 +565,59 @@ export async function dbUpdateBookingStatus(
   const idx = db.bookings.findIndex((b) => b.id === bookingId && b.userId === userId);
   if (idx === -1) return null;
   db.bookings[idx] = { ...db.bookings[idx], status, updatedAt };
+  writeLocalDb(db);
+  return db.bookings[idx];
+}
+
+export async function dbRecordBookingPayment(
+  bookingId: string,
+  userId: string,
+  payment: NonNullable<BookingRecord['payment']>
+): Promise<BookingRecord | null> {
+  const existing = await dbGetBookingById(bookingId);
+  if (!existing || existing.userId !== userId) return null;
+
+  const updatedAt = payment.paidAt;
+  const nextStatus: BookingRecord['status'] =
+    existing.status === 'Pending' ? 'Confirmed' : existing.status;
+
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    await dynamoDocClient.send(
+      new UpdateCommand({
+        TableName: awsConfig.bookingsTable,
+        Key: { id: bookingId },
+        UpdateExpression:
+          'SET paymentStatus = :ps, payment = :pay, #st = :status, updatedAt = :updatedAt',
+        ConditionExpression: 'userId = :uid',
+        ExpressionAttributeNames: { '#st': 'status' },
+        ExpressionAttributeValues: {
+          ':ps': 'Paid',
+          ':pay': payment,
+          ':status': nextStatus,
+          ':updatedAt': updatedAt,
+          ':uid': userId,
+        },
+      })
+    );
+    return {
+      ...existing,
+      paymentStatus: 'Paid',
+      payment,
+      status: nextStatus,
+      updatedAt,
+    };
+  }
+
+  const db = readLocalDb();
+  const idx = db.bookings.findIndex((b) => b.id === bookingId && b.userId === userId);
+  if (idx === -1) return null;
+  db.bookings[idx] = {
+    ...db.bookings[idx],
+    paymentStatus: 'Paid',
+    payment,
+    status: nextStatus,
+    updatedAt,
+  };
   writeLocalDb(db);
   return db.bookings[idx];
 }

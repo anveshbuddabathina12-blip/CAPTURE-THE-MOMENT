@@ -9,14 +9,21 @@ import {
   dbDeletePhoto,
   dbFindUserByEmail,
   dbFindUserById,
+  dbFindValidPasswordReset,
+  dbGetBookingById,
   dbGetPhotoById,
   dbListAllBookings,
   dbListAllPhotos,
   dbListAllUsers,
   dbListBookingsByUser,
   dbListPhotosByUser,
+  dbMarkPasswordResetUsed,
+  dbRecordBookingPayment,
+  dbSavePasswordReset,
   dbStudioUpdateBookingStatus,
   dbUpdateBookingStatus,
+  dbUpdatePhotographerProfile,
+  dbUpdateUserPassword,
   deletePhotoObject,
   generateSignedObjectUrls,
   getUserCloudCounts,
@@ -28,15 +35,20 @@ import {
 } from './cloudStorage.ts';
 import {
   hashPassword,
+  hashSessionToken,
   issueSessionToken,
   toPublicUser,
   verifyPassword,
 } from './auth.ts';
 import type {
+  AuthProvider,
   BookingRecord,
   LambdaExecutionContext,
+  PaymentMethod,
+  PaymentRecord,
   PhotoRecord,
   PhotoWithSignedUrl,
+  PhotographerDirectoryItem,
   PublicUser,
   StoredUser,
 } from './types.ts';
@@ -204,6 +216,7 @@ export async function handleRegister(input: {
     passwordHash: hash,
     passwordSalt: salt,
     role,
+    authProvider: 'password',
     s3Prefix: role === 'photographer' ? `studio/${id}/` : `users/${id}/`,
     createdAt: new Date().toISOString(),
   };
@@ -267,12 +280,259 @@ export async function handleLogin(input: {
   };
 }
 
+const PASSWORD_RESET_TTL_MS = 1000 * 60 * 15; // 15 minutes
+
+// Lambda: forgotPassword (never enumerates accounts or returns raw tokens)
+export async function handleForgotPassword(input: {
+  email: string;
+  portal?: 'client' | 'photographer';
+}) {
+  const ctx = createLambdaContext('capturing-moments-auth-forgot');
+  const email = String(input.email || '').trim().toLowerCase();
+  const portal = input.portal;
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return {
+      statusCode: 400,
+      body: { error: 'Please enter a valid email address.' },
+      ctx,
+    };
+  }
+
+  const user = await dbFindUserByEmail(email);
+  if (user && (!portal || user.role === portal)) {
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashSessionToken(rawToken);
+    const now = new Date();
+    dbSavePasswordReset({
+      tokenHash,
+      userId: user.id,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS).toISOString(),
+    });
+  }
+
+  const hasEmailDelivery = Boolean(
+    (process.env['RESEND_API_KEY'] || '').trim() || (process.env['SMTP_HOST'] || '').trim()
+  );
+
+  return {
+    statusCode: 200,
+    body: {
+      requested: true,
+      emailDeliveryConfigured: hasEmailDelivery,
+      message: hasEmailDelivery
+        ? 'If an account matches that email in this portal, a password reset code has been sent.'
+        : 'If an account matches that email in this portal, a single-use reset code has been created (valid for 15 minutes). Connect an email provider such as Amazon SES or Resend to send reset emails automatically.',
+      lambdaRequestId: ctx.requestId,
+    },
+    ctx,
+  };
+}
+
+// Lambda: resetPassword (verifies SHA-256 token hash, expiry, single-use, revokes sessions)
+export async function handleResetPassword(input: {
+  token: string;
+  newPassword: string;
+}) {
+  const ctx = createLambdaContext('capturing-moments-auth-reset');
+  const token = String(input.token || '').trim();
+  const newPassword = String(input.newPassword || '');
+
+  if (!token || token.length < 16) {
+    return {
+      statusCode: 400,
+      body: { error: 'Please enter a valid password reset code.' },
+      ctx,
+    };
+  }
+  if (newPassword.length < 8) {
+    return {
+      statusCode: 400,
+      body: { error: 'New password must be at least 8 characters.' },
+      ctx,
+    };
+  }
+
+  const tokenHash = hashSessionToken(token);
+  const resetRecord = dbFindValidPasswordReset(tokenHash);
+  if (!resetRecord) {
+    return {
+      statusCode: 400,
+      body: { error: 'That reset code is invalid, expired, or has already been used.' },
+      ctx,
+    };
+  }
+
+  const { hash, salt } = hashPassword(newPassword);
+  const updated = await dbUpdateUserPassword(resetRecord.userId, hash, salt);
+  if (!updated) {
+    return {
+      statusCode: 404,
+      body: { error: 'Associated account was not found.' },
+      ctx,
+    };
+  }
+
+  dbMarkPasswordResetUsed(tokenHash);
+  return {
+    statusCode: 200,
+    body: {
+      reset: true,
+      message: 'Password updated successfully. Please sign in with your new password.',
+      lambdaRequestId: ctx.requestId,
+    },
+    ctx,
+  };
+}
+
+// Lambda: oauthSignIn (server-side callback only; never escalates client to photographer)
+export async function handleOAuthSignIn(input: {
+  provider: Exclude<AuthProvider, 'password'>;
+  email: string;
+  fullName: string;
+  portal: 'client' | 'photographer';
+}) {
+  const ctx = createLambdaContext('capturing-moments-auth-oauth');
+  const email = String(input.email || '').trim().toLowerCase();
+  const fullName = String(input.fullName || '').trim().slice(0, 80) || email.split('@')[0];
+  const portal = input.portal;
+
+  let user = await dbFindUserByEmail(email);
+
+  if (user) {
+    if (user.role !== portal) {
+      const targetLabel =
+        user.role === 'photographer' ? 'Photographer Studio Portal' : 'Client Portal';
+      return {
+        statusCode: 403,
+        body: {
+          error: `This email belongs to the ${targetLabel}. Please switch portals to sign in.`,
+        },
+        ctx,
+      };
+    }
+  } else {
+    if (portal === 'photographer') {
+      const configuredCode = process.env.PHOTOGRAPHER_ACCESS_CODE?.trim() || '';
+      const photographerCount = await dbCountPhotographers();
+      if (configuredCode.length > 0 || photographerCount > 0) {
+        return {
+          statusCode: 403,
+          body: {
+            error:
+              'New photographer accounts must first register with the studio access code before using social sign-in.',
+          },
+          ctx,
+        };
+      }
+    }
+
+    const id = `${portal === 'photographer' ? 'stg' : 'usr'}_${crypto.randomBytes(6).toString('hex')}`;
+    // Random unguessable password hash so password login cannot be used unless user resets it
+    const { hash, salt } = hashPassword(crypto.randomBytes(48).toString('base64url'));
+    user = {
+      id,
+      fullName,
+      email,
+      phone: '',
+      passwordHash: hash,
+      passwordSalt: salt,
+      role: portal,
+      authProvider: input.provider,
+      s3Prefix: portal === 'photographer' ? `studio/${id}/` : `users/${id}/`,
+      createdAt: new Date().toISOString(),
+    };
+    await dbCreateUser(user);
+  }
+
+  const session = issueSessionToken(user.id);
+  return {
+    statusCode: 200,
+    body: {
+      user: toPublicUser(user),
+      token: session.token,
+      expiresAt: session.expiresAt,
+      lambdaRequestId: ctx.requestId,
+    },
+    ctx,
+  };
+}
+
 function parsePackageHours(duration: string): number {
   const lower = duration.toLowerCase();
   const num = parseFloat(lower);
   if (!Number.isFinite(num) || num <= 0) return 2;
   if (lower.includes('min')) return Math.round((num / 60) * 2) / 2;
   return num;
+}
+
+// Public: listPhotographers (safe public fields only — never email, phone, or hashes)
+export async function handleListPhotographers() {
+  const ctx = createLambdaContext('capturing-moments-photographers-list');
+  const [users, bookings] = await Promise.all([dbListAllUsers(), dbListAllBookings()]);
+  const photographers: PhotographerDirectoryItem[] = users
+    .filter((u) => u.role === 'photographer')
+    .map((u) => ({
+      id: u.id,
+      fullName: u.fullName,
+      studioSpecialty: u.studioSpecialty || 'Weddings & Events',
+      studioCity: u.studioCity || 'Available Nationwide',
+      studioBio:
+        u.studioBio ||
+        'Editorial photographer capturing weddings, portraits, and celebrations with archival cloud delivery.',
+      experienceYears:
+        typeof u.experienceYears === 'number' && u.experienceYears >= 0 ? u.experienceYears : 4,
+      completedShoots: bookings.filter(
+        (b) => b.photographerId === u.id && b.status === 'Completed'
+      ).length,
+    }));
+
+  return {
+    statusCode: 200,
+    body: { photographers, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
+// Lambda: updatePhotographerProfile (photographer role only)
+export async function handleUpdatePhotographerProfile(
+  photographer: PublicUser,
+  input: {
+    studioSpecialty?: string;
+    studioCity?: string;
+    studioBio?: string;
+    experienceYears?: number;
+  }
+) {
+  const ctx = createLambdaContext('capturing-moments-studio-profile');
+  if (photographer.role !== 'photographer') {
+    return { statusCode: 403, body: { error: 'Photographer portal access required.' }, ctx };
+  }
+
+  const studioSpecialty = String(input.studioSpecialty || '').trim().slice(0, 60) || 'Weddings & Events';
+  const studioCity = String(input.studioCity || '').trim().slice(0, 60) || 'Available Nationwide';
+  const studioBio = String(input.studioBio || '').trim().slice(0, 240);
+  const rawExp = Number(input.experienceYears);
+  const experienceYears = Number.isFinite(rawExp)
+    ? Math.min(Math.max(Math.round(rawExp), 0), 60)
+    : 4;
+
+  const updated = await dbUpdatePhotographerProfile(photographer.id, {
+    studioSpecialty,
+    studioCity,
+    studioBio,
+    experienceYears,
+  });
+  if (!updated) {
+    return { statusCode: 404, body: { error: 'Photographer profile not found.' }, ctx };
+  }
+
+  return {
+    statusCode: 200,
+    body: { user: toPublicUser(updated), lambdaRequestId: ctx.requestId },
+    ctx,
+  };
 }
 
 // Lambda: createBooking
@@ -284,6 +544,7 @@ export async function handleCreateBooking(
     eventDate: string;
     eventTime: string;
     durationHours?: number;
+    photographerId?: string;
     location: string;
     guestCount?: number;
     notes?: string;
@@ -301,6 +562,22 @@ export async function handleCreateBooking(
   const location = String(input.location || '').trim().slice(0, 160);
   const notes = String(input.notes || '').trim().slice(0, 600);
   const guestCount = Math.min(Math.max(Number(input.guestCount) || 1, 1), 1000);
+
+  let photographerId = 'auto';
+  let photographerName = 'Auto-assigned by Studio';
+  const requestedPhotographerId = String(input.photographerId || '').trim();
+  if (requestedPhotographerId && requestedPhotographerId !== 'auto') {
+    const chosen = await dbFindUserById(requestedPhotographerId);
+    if (!chosen || chosen.role !== 'photographer') {
+      return {
+        statusCode: 400,
+        body: { error: 'Selected photographer is no longer available. Please choose another.' },
+        ctx,
+      };
+    }
+    photographerId = chosen.id;
+    photographerName = chosen.fullName;
+  }
 
   const baseHours = parsePackageHours(pkg.duration);
   const rawDuration = input.durationHours === undefined || input.durationHours === null
@@ -354,10 +631,13 @@ export async function handleCreateBooking(
     eventTime,
     durationHours,
     isCustomDuration,
+    photographerId,
+    photographerName,
     location,
     guestCount,
     notes,
-    status: 'Confirmed',
+    status: 'Pending',
+    paymentStatus: 'Unpaid',
     s3Prefix: `users/${user.id}/${categorySlug}/${eventSlug}/`,
     createdAt: now,
     updatedAt: now,
@@ -414,6 +694,171 @@ export async function handleDeleteBooking(user: PublicUser, bookingId: string) {
   return {
     statusCode: 200,
     body: { deleted: true, id: bookingId, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
+const USDT_TO_INR_RATE = 92.5;
+
+const ALLOWED_BANKS = new Set([
+  'HDFC Bank',
+  'ICICI Bank',
+  'State Bank of India',
+  'Axis Bank',
+  'Kotak Mahindra Bank',
+  'Punjab National Bank',
+  'Bank of Baroda',
+  'Canara Bank',
+  'IndusInd Bank',
+  'IDFC FIRST Bank',
+  'Yes Bank',
+  'Union Bank of India',
+]);
+
+const ALLOWED_CARD_BRANDS = new Set(['Visa', 'Mastercard', 'RuPay', 'American Express', 'Card']);
+
+function maskUpiId(upiId: string): string {
+  const [handle, provider] = upiId.split('@');
+  if (!handle || !provider) return upiId;
+  if (handle.length <= 2) return `${handle[0] || '*'}*@${provider}`;
+  return `${handle.slice(0, 2)}${'*'.repeat(Math.min(Math.max(handle.length - 3, 2), 6))}${handle.slice(-1)}@${provider}`;
+}
+
+// Lambda: payBooking (verifies ownership, computes authoritative INR amount server-side, stores ONLY masked metadata)
+export async function handlePayBooking(
+  user: PublicUser,
+  bookingId: string,
+  input: {
+    method?: string;
+    upiId?: string;
+    upiApp?: string;
+    utr?: string;
+    cardLast4?: string;
+    cardBrand?: string;
+    cardHolder?: string;
+    bankName?: string;
+  }
+) {
+  const ctx = createLambdaContext('capturing-moments-booking-pay');
+  const booking = await dbGetBookingById(bookingId);
+  if (!booking || booking.userId !== user.id) {
+    return { statusCode: 404, body: { error: 'Booking not found.' }, ctx };
+  }
+  if (booking.status === 'Cancelled') {
+    return {
+      statusCode: 400,
+      body: { error: 'Cancelled bookings cannot be paid.' },
+      ctx,
+    };
+  }
+  if (booking.paymentStatus === 'Paid' && booking.payment) {
+    return {
+      statusCode: 409,
+      body: { error: 'This booking has already been paid.', booking },
+      ctx,
+    };
+  }
+
+  const method = String(input.method || '') as PaymentMethod;
+  let methodLabel = '';
+  let summary = '';
+
+  if (method === 'upi') {
+    const upiId = String(input.upiId || '').trim().toLowerCase();
+    const upiApp = String(input.upiApp || '').trim().slice(0, 24);
+    if (!/^[a-z0-9._-]{2,64}@[a-z0-9.-]{2,32}$/.test(upiId)) {
+      return {
+        statusCode: 400,
+        body: { error: 'Please enter a valid UPI ID (for example, name@okaxis).' },
+        ctx,
+      };
+    }
+    methodLabel = 'UPI';
+    const masked = maskUpiId(upiId);
+    summary = upiApp ? `${upiApp} · ${masked}` : masked;
+  } else if (method === 'upi_qr') {
+    const utr = String(input.utr || '').replace(/\s+/g, '').trim();
+    if (utr && !/^\d{12}$/.test(utr)) {
+      return {
+        statusCode: 400,
+        body: { error: 'UTR reference number must be 12 digits (or leave it blank for demo confirmation).' },
+        ctx,
+      };
+    }
+    methodLabel = 'UPI QR';
+    summary = utr ? `QR Scan · UTR ••••${utr.slice(-4)}` : 'QR Scan & Pay';
+  } else if (method === 'credit_card' || method === 'debit_card') {
+    const cardLast4 = String(input.cardLast4 || '').trim();
+    const rawBrand = String(input.cardBrand || 'Card').trim();
+    const cardBrand = ALLOWED_CARD_BRANDS.has(rawBrand) ? rawBrand : 'Card';
+    const cardHolder = String(input.cardHolder || '').trim().slice(0, 60);
+
+    if (!/^\d{4}$/.test(cardLast4)) {
+      return {
+        statusCode: 400,
+        body: { error: 'Card verification details are invalid.' },
+        ctx,
+      };
+    }
+    if (cardHolder.length < 2) {
+      return {
+        statusCode: 400,
+        body: { error: 'Please enter the cardholder name.' },
+        ctx,
+      };
+    }
+    methodLabel = method === 'credit_card' ? 'Credit Card' : 'Debit Card';
+    summary = `${cardBrand} •••• ${cardLast4}`;
+  } else if (method === 'net_banking') {
+    const bankName = String(input.bankName || '').trim();
+    if (!ALLOWED_BANKS.has(bankName)) {
+      return {
+        statusCode: 400,
+        body: { error: 'Please select a supported bank for Net Banking.' },
+        ctx,
+      };
+    }
+    methodLabel = 'Net Banking';
+    summary = bankName;
+  } else {
+    return {
+      statusCode: 400,
+      body: { error: 'Please choose a valid payment method (UPI, UPI QR, Credit Card, Debit Card, or Net Banking).' },
+      ctx,
+    };
+  }
+
+  // Authoritative server-side amount (never trusts any client-supplied amount)
+  const amountUsd = booking.priceUsd;
+  const amountInr = Math.round(amountUsd * USDT_TO_INR_RATE);
+  const now = new Date().toISOString();
+  const transactionRef = `TXN-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  const payment: PaymentRecord = {
+    transactionRef,
+    method,
+    methodLabel,
+    summary,
+    amountUsd,
+    amountInr,
+    currency: 'INR',
+    status: 'Paid',
+    paidAt: now,
+    mode: 'demo-checkout',
+  };
+
+  const updated = await dbRecordBookingPayment(booking.id, user.id, payment);
+  if (!updated) {
+    return { statusCode: 404, body: { error: 'Booking not found.' }, ctx };
+  }
+
+  return {
+    statusCode: 200,
+    body: {
+      booking: updated,
+      payment,
+      lambdaRequestId: ctx.requestId,
+    },
     ctx,
   };
 }
@@ -628,7 +1073,11 @@ export async function handleGetArchitectureSummary(user: PublicUser) {
       lambdaFunctions: [
         { name: 'capturing-moments-auth-register', route: 'POST /api/auth/register', services: 'DynamoDB' },
         { name: 'capturing-moments-auth-login', route: 'POST /api/auth/login', services: 'DynamoDB' },
+        { name: 'capturing-moments-auth-forgot', route: 'POST /api/auth/forgot-password', services: 'DynamoDB' },
+        { name: 'capturing-moments-auth-reset', route: 'POST /api/auth/reset-password', services: 'DynamoDB' },
+        { name: 'capturing-moments-auth-oauth', route: 'GET /auth/callback', services: 'DynamoDB + OAuth 2.0' },
         { name: 'capturing-moments-booking-create', route: 'POST /api/bookings', services: 'DynamoDB' },
+        { name: 'capturing-moments-booking-pay', route: 'POST /api/bookings/:id/pay', services: 'DynamoDB' },
         { name: 'capturing-moments-booking-list', route: 'GET /api/bookings', services: 'DynamoDB' },
         { name: 'capturing-moments-booking-update', route: 'PATCH /api/bookings/:id', services: 'DynamoDB' },
         { name: 'capturing-moments-photo-upload', route: 'POST /api/photos/upload', services: 'S3 + DynamoDB' },
@@ -681,6 +1130,10 @@ export async function handleStudioOverview(photographer: PublicUser) {
     .filter((b) => b.status !== 'Cancelled')
     .reduce((sum, b) => sum + b.priceUsd, 0);
 
+  const collectedRevenueUsd = bookings
+    .filter((b) => b.status !== 'Cancelled' && b.paymentStatus === 'Paid')
+    .reduce((sum, b) => sum + b.priceUsd, 0);
+
   return {
     statusCode: 200,
     body: {
@@ -694,6 +1147,7 @@ export async function handleStudioOverview(photographer: PublicUser) {
         photoCount: photos.length,
         totalBytes: photos.reduce((sum, p) => sum + p.sizeBytes, 0),
         totalRevenueUsd,
+        collectedRevenueUsd,
       },
       clients,
       bookings,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Clock, MapPin, ShieldCheck } from 'lucide-react';
+import { Calendar, Camera, Clock, MapPin, ShieldCheck, Sparkles } from 'lucide-react';
 import { AVAILABLE_TIME_SLOTS } from '../data/studioShowcase';
 import {
   api,
@@ -9,12 +9,18 @@ import {
   formatReadableDate,
   parsePackageHours,
 } from '../lib/api';
-import type { BookingRecord, PhotographyPackage, PublicUser } from '../types';
+import type {
+  BookingRecord,
+  PhotographyPackage,
+  PhotographerDirectoryItem,
+  PublicUser,
+} from '../types';
 
 const DURATION_PRESETS = [1, 2, 3, 4, 6, 8, 10, 12] as const;
 
 interface BookingViewProps {
   packages: PhotographyPackage[];
+  photographers: PhotographerDirectoryItem[];
   initialPackageId: string;
   user: PublicUser | null;
   token: string | null;
@@ -30,6 +36,7 @@ function getDefaultDate(): string {
 
 export function BookingView({
   packages,
+  photographers,
   initialPackageId,
   user,
   token,
@@ -39,6 +46,7 @@ export function BookingView({
   const [packageId, setPackageId] = useState(
     initialPackageId || packages[0]?.id || 'wedding-signature'
   );
+  const [photographerId, setPhotographerId] = useState<string>('auto');
   const [eventTitle, setEventTitle] = useState('');
   const [eventDate, setEventDate] = useState(getDefaultDate());
   const [eventTime, setEventTime] = useState<string>(AVAILABLE_TIME_SLOTS[2]);
@@ -49,6 +57,11 @@ export function BookingView({
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const selectedPhotographer = useMemo(
+    () => photographers.find((p) => p.id === photographerId) ?? null,
+    [photographers, photographerId]
+  );
 
   const selectedPackage = useMemo(
     () => packages.find((p) => p.id === packageId) ?? packages[0],
@@ -109,6 +122,7 @@ export function BookingView({
         eventDate,
         eventTime,
         durationHours,
+        photographerId,
         location,
         guestCount,
         notes,
@@ -304,10 +318,88 @@ export function BookingView({
             </div>
           </fieldset>
 
-          {/* Step 3: Event Details */}
+          {/* Step 3: Choose Photographer */}
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
+              03. Choose your photographer
+            </legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setPhotographerId('auto')}
+                className={`p-4 text-left border rounded-xl transition-colors cursor-pointer flex items-start gap-3 ${
+                  photographerId === 'auto'
+                    ? 'border-[#0D0D0F] dark:border-white bg-[#F7F7F8] dark:bg-[#1C1C21]'
+                    : 'border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] hover:border-[#A1A1AA] dark:hover:border-[#52525B]'
+                }`}
+              >
+                <Sparkles
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    photographerId === 'auto'
+                      ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
+                      : 'text-[#71717A] dark:text-[#8B8B96]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                    Auto-assign best match
+                  </p>
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96] mt-0.5 leading-relaxed">
+                    Studio assigns an available photographer matched to your category and date.
+                  </p>
+                </div>
+              </button>
+
+              {photographers.map((pg) => {
+                const active = photographerId === pg.id;
+                const initials = pg.fullName
+                  .split(' ')
+                  .map((n) => n[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase();
+                return (
+                  <button
+                    key={pg.id}
+                    type="button"
+                    onClick={() => setPhotographerId(pg.id)}
+                    className={`p-4 text-left border rounded-xl transition-colors cursor-pointer flex items-start gap-3 ${
+                      active
+                        ? 'border-[#0D0D0F] dark:border-white bg-[#F7F7F8] dark:bg-[#1C1C21]'
+                        : 'border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] hover:border-[#A1A1AA] dark:hover:border-[#52525B]'
+                    }`}
+                  >
+                    <span className="w-8 h-8 rounded-full bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] text-xs font-semibold flex items-center justify-center shrink-0">
+                      {initials}
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate">
+                        {pg.fullName}
+                      </p>
+                      <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] truncate">
+                        {pg.studioSpecialty} · {pg.studioCity}
+                      </p>
+                      <p className="text-[11px] text-[#71717A] dark:text-[#8B8B96] font-mono tabular-nums">
+                        {pg.experienceYears} yrs exp
+                        {pg.completedShoots > 0 ? ` · ${pg.completedShoots} completed` : ''}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {photographers.length === 0 && (
+              <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
+                Registered studio photographers appear here automatically once they join via the Photographer Studio Portal.
+              </p>
+            )}
+          </fieldset>
+
+          {/* Step 4: Event Details */}
           <fieldset className="space-y-4">
             <legend className="text-sm font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
-              03. Event &amp; venue details
+              04. Event &amp; venue details
             </legend>
             <div className="space-y-1.5">
               <label htmlFor="book-title" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
@@ -366,10 +458,10 @@ export function BookingView({
             className="w-full sm:w-auto px-8 py-3 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-60 transition-colors cursor-pointer"
           >
             {submitting
-              ? 'Confirming Reservation...'
+              ? 'Reserving Session...'
               : user
-                ? 'Confirm Booking'
-                : 'Sign In to Confirm Booking'}
+                ? 'Continue to Payment'
+                : 'Sign In to Book & Pay'}
           </button>
         </form>
 
@@ -402,6 +494,12 @@ export function BookingView({
               <MapPin className="w-4 h-4 text-[#71717A] dark:text-[#8B8B96] shrink-0" aria-hidden="true" />
               <span>{location || 'Venue to be entered'}</span>
             </div>
+            <div className="flex items-center gap-2.5">
+              <Camera className="w-4 h-4 text-[#71717A] dark:text-[#8B8B96] shrink-0" aria-hidden="true" />
+              <span>
+                {selectedPhotographer ? selectedPhotographer.fullName : 'Auto-assigned by Studio'}
+              </span>
+            </div>
           </div>
 
           <div className="border-t border-[#E4E4E7] dark:border-[#27272A] pt-5 space-y-2">
@@ -429,8 +527,8 @@ export function BookingView({
             <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               {user
-                ? `Signed in as ${user.fullName}. Reservation writes directly to DynamoDB.`
-                : 'No payment charged today. You will sign in or register on confirmation.'}
+                ? 'Next step: choose UPI, Credit Card, Debit Card, or Net Banking to confirm your booking.'
+                : 'Sign in or register next, then pay via UPI, Credit Card, Debit Card, or Net Banking.'}
             </span>
           </div>
         </aside>

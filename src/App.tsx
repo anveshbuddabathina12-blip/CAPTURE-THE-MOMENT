@@ -15,6 +15,7 @@ import { ConfirmationView } from './views/ConfirmationView';
 import { DashboardView } from './views/DashboardView';
 import { HomeView } from './views/HomeView';
 import { PackagesView } from './views/PackagesView';
+import { PaymentView } from './views/PaymentView';
 import { PhotographerDashboardView } from './views/PhotographerDashboardView';
 import type {
   AppRoute,
@@ -23,6 +24,7 @@ import type {
   DashboardTab,
   PhotoItem,
   PhotographyPackage,
+  PhotographerDirectoryItem,
   PortalType,
   PublicUser,
   StudioOverview,
@@ -42,6 +44,8 @@ export default function App() {
   });
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('overview');
   const [packages, setPackages] = useState<PhotographyPackage[]>([]);
+  const [photographers, setPhotographers] = useState<PhotographerDirectoryItem[]>([]);
+  const [merchantUpiId, setMerchantUpiId] = useState<string>('capturingmoments@okaxis');
   const [selectedPackageId, setSelectedPackageId] = useState<string>('wedding-signature');
 
   // Auth session stored strictly in React memory (never localStorage/sessionStorage)
@@ -68,11 +72,19 @@ export default function App() {
     }
   }, [theme]);
 
+  const loadPhotographers = useCallback(() => {
+    api
+      .getPhotographers()
+      .then((res) => setPhotographers(res.photographers))
+      .catch(() => setPhotographers([]));
+  }, []);
+
   useEffect(() => {
     api
       .getPackages()
       .then((res) => {
         setPackages(res.packages);
+        if (res.merchantUpiId) setMerchantUpiId(res.merchantUpiId);
         if (res.packages[0]?.id) {
           setSelectedPackageId((prev) => prev || res.packages[0].id);
         }
@@ -80,7 +92,8 @@ export default function App() {
       .catch(() => {
         setPackages([]);
       });
-  }, []);
+    loadPhotographers();
+  }, [loadPhotographers]);
 
   const loadClientWorkspace = useCallback(async (activeToken: string) => {
     setWorkspaceLoading(true);
@@ -190,6 +203,7 @@ export default function App() {
 
     if (nextUser.role === 'photographer') {
       await loadStudioWorkspace(nextToken);
+      loadPhotographers();
       setRoute('studio');
     } else {
       await loadClientWorkspace(nextToken);
@@ -216,10 +230,23 @@ export default function App() {
   const handleBooked = (booking: BookingRecord) => {
     setBookings((prev) => [booking, ...prev]);
     setConfirmedBooking(booking);
-    setRoute('confirmation');
+    setRoute('payment');
     if (token) {
       api.getArchitecture(token).then(setArchitecture).catch(() => {});
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBookingPaid = (updated: BookingRecord) => {
+    setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+    setConfirmedBooking(updated);
+    setRoute('confirmation');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenPayment = (booking: BookingRecord) => {
+    setConfirmedBooking(booking);
+    setRoute('payment');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -282,6 +309,7 @@ export default function App() {
         {route === 'book' && (
           <BookingView
             packages={packages}
+            photographers={photographers}
             initialPackageId={selectedPackageId}
             user={user}
             token={token}
@@ -296,6 +324,19 @@ export default function App() {
           />
         )}
 
+        {route === 'payment' && confirmedBooking && token && (
+          <PaymentView
+            booking={confirmedBooking}
+            token={token}
+            merchantUpiId={merchantUpiId}
+            onPaid={handleBookingPaid}
+            onPayLater={() => {
+              setRoute('confirmation');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
         {route === 'confirmation' && confirmedBooking && (
           <ConfirmationView
             booking={confirmedBooking}
@@ -304,6 +345,7 @@ export default function App() {
               navigate('dashboard');
             }}
             onBookAnother={() => navigate('book')}
+            onPayNow={() => handleOpenPayment(confirmedBooking)}
           />
         )}
 
@@ -338,6 +380,7 @@ export default function App() {
             onPhotoDeleted={handlePhotoDeleted}
             onBookingUpdated={handleBookingUpdated}
             onBookingDeleted={handleBookingDeleted}
+            onPayBooking={handleOpenPayment}
           />
         )}
 
@@ -348,6 +391,10 @@ export default function App() {
             studio={studio}
             loading={workspaceLoading}
             onRefresh={() => loadStudioWorkspace(token)}
+            onProfileUpdated={(updatedUser) => {
+              setUser(updatedUser);
+              loadPhotographers();
+            }}
             onSignOut={handleSignOut}
           />
         )}

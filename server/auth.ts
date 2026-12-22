@@ -62,6 +62,11 @@ export function toPublicUser(user: StoredUser): PublicUser {
     email: user.email,
     phone: user.phone,
     role: user.role,
+    authProvider: user.authProvider || 'password',
+    studioSpecialty: user.studioSpecialty,
+    studioCity: user.studioCity,
+    studioBio: user.studioBio,
+    experienceYears: user.experienceYears,
     s3Prefix: user.s3Prefix,
     createdAt: user.createdAt,
   };
