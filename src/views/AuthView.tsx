@@ -264,7 +264,7 @@ export function AuthView({
             Choose your sign-in portal
           </h1>
           <p className="text-base text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-            Use the same email and password to sign in to either the Client Portal or the Photographer Studio Portal. Every sign-in is saved in your Login History.
+            Anyone can register or sign in to either the Client Portal or the Photographer Studio Portal using the same email and password. Sign-ins are logged securely for studio audit history.
           </p>
           {contextMessage && (
             <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] pt-1">{contextMessage}</p>
@@ -280,8 +280,8 @@ export function AuthView({
           >
             <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21]">
               <SmartImage
-                src="/src/assets/images/indian_reception_evening_1798004997362.jpg"
-                alt="Traditional Indian wedding reception dinner in a heritage courtyard lit by brass diyas and marigold garlands"
+                src="/src/assets/images/real_indian_reception_1798035158268.jpg"
+                alt="Candid evening photograph of friends and family laughing at an outdoor Indian wedding reception dinner under string lights"
                 loading="eager"
                 className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
@@ -313,8 +313,8 @@ export function AuthView({
           >
             <div className="aspect-[16/10] w-full overflow-hidden bg-[#18181B]">
               <SmartImage
-                src="/src/assets/images/indian_portrait_classical_1798004997431.jpg"
-                alt="Portrait of an Indian woman wearing an ivory and gold Kanjeevaram silk saree by a heritage courtyard window"
+                src="/src/assets/images/real_indian_portrait_1798035160846.jpg"
+                alt="Natural-light portrait of a South Indian woman in an ivory and gold Kanjeevaram silk saree by a weathered wooden window"
                 loading="eager"
                 className="w-full h-full object-cover object-top opacity-90 transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
@@ -390,13 +390,13 @@ export function AuthView({
           <SmartImage
             src={
               isPhotographer
-                ? '/src/assets/images/indian_cultural_gala_1798004999704.jpg'
-                : '/src/assets/images/indian_portrait_classical_1798004997431.jpg'
+                ? '/src/assets/images/real_indian_sangeet_1798035161338.jpg'
+                : '/src/assets/images/real_indian_portrait_1798035160846.jpg'
             }
             alt={
               isPhotographer
-                ? 'Evening Indian classical music concert inside a lantern-lit carved sandstone haveli pavilion'
-                : 'Portrait of an Indian woman wearing an ivory and gold Kanjeevaram silk saree by a sunlit heritage window'
+                ? 'Candid evening Indian classical music baithak with sitar and tabla inside an older sandstone courtyard'
+                : 'Natural-light portrait of a South Indian woman in an ivory and gold Kanjeevaram silk saree by a weathered wooden window'
             }
             loading="eager"
             className="w-full h-full object-cover object-center"
@@ -476,7 +476,7 @@ export function AuthView({
               )}
               {showTabs && (
                 <p className={`text-xs leading-relaxed ${subtleTextClass}`}>
-                  One email works for both Client and Photographer portals. Sign-ins are saved to Login History.
+                  Open to all users — register with any email to sign in to both Client and Photographer portals.
                 </p>
               )}
             </div>
@@ -705,16 +705,27 @@ export function AuthView({
               )}
 
               {error && (
-                <p
+                <div
                   role="alert"
-                  className={`text-xs rounded-md px-3 py-2 border leading-relaxed ${
+                  className={`text-xs rounded-md px-3 py-2 border leading-relaxed space-y-1.5 ${
                     isPhotographer
                       ? 'text-red-200 bg-red-950/60 border-red-800/70'
                       : 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900/70'
                   }`}
                 >
-                  {error}
-                </p>
+                  <p>{error}</p>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('register')}
+                      className={`font-medium underline underline-offset-2 cursor-pointer ${
+                        isPhotographer ? 'text-white hover:text-white/80' : 'text-[#1D4ED8] dark:text-[#60A5FA]'
+                      }`}
+                    >
+                      New here? Register a new account with this email
+                    </button>
+                  )}
+                </div>
               )}
 
               <button

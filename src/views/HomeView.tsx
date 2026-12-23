@@ -101,12 +101,12 @@ export function HomeView({
             >
               <SmartImage
                 src={HERO_IMAGE_PATH}
-                alt="Indian bride in crimson Banarasi lehenga and groom in ivory sherwani standing in a sunlit Udaipur palace courtyard"
+                alt="Candid photograph of an Indian bride in a red Banarasi silk saree and groom in an ivory sherwani laughing after their wedding pheras in a Jaipur courtyard"
                 loading="eager"
                 className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.02]"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-6 text-white">
-                <p className="text-xs text-white/80">Heritage Courtyard Vows · Udaipur</p>
+                <p className="text-xs text-white/80">Heritage Courtyard Vows · Jaipur</p>
               </div>
             </button>
           </div>
