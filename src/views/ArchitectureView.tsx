@@ -75,7 +75,7 @@ export function ArchitectureView({
             Serverless handler modules verify Bearer sessions, validate uploaded image magic bytes, store objects in S3, persist records in DynamoDB, and issue fresh presigned links.
           </p>
           <p className="font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-            9 discrete handlers · Live SDK v3 ready
+            {(architecture?.lambdaFunctions || LAMBDA_CATALOG).length} discrete handlers · Live SDK v3 ready
           </p>
         </article>
       </div>

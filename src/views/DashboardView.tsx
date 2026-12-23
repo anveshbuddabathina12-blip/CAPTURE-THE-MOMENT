@@ -264,7 +264,7 @@ export function DashboardView({
             className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               effectiveTab === tab.id
                 ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
-                : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white dark:text-[#F4F4F5]'
+                : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
             }`}
           >
             {tab.label}
@@ -519,7 +519,7 @@ export function DashboardView({
                           <button
                             type="button"
                             onClick={() => handleBookingStatus(booking.id, 'Cancelled')}
-                            className="px-3.5 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] border border-[#E4E4E7] dark:border-[#27272A] rounded-md hover:text-red-700 dark:hover:text-red-300 dark:text-red-300 hover:border-red-200 dark:border-red-900/70 transition-colors cursor-pointer"
+                            className="px-3.5 py-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] border border-[#E4E4E7] dark:border-[#27272A] rounded-md hover:text-red-700 dark:hover:text-red-300 hover:border-red-200 dark:hover:border-red-900/70 transition-colors cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -528,7 +528,7 @@ export function DashboardView({
                           type="button"
                           onClick={() => handleDeleteBooking(booking.id)}
                           aria-label={`Delete booking ${booking.referenceCode}`}
-                          className="p-2 text-[#71717A] dark:text-[#8B8B96] hover:text-red-700 dark:hover:text-red-300 dark:text-red-300 transition-colors cursor-pointer"
+                          className="p-2 text-[#71717A] dark:text-[#8B8B96] hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -655,7 +655,7 @@ export function DashboardView({
                           <a
                             href={photo.downloadUrl}
                             download={photo.originalFilename}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] dark:text-[#60A5FA] transition-colors"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />
                             Download
@@ -664,7 +664,7 @@ export function DashboardView({
                             type="button"
                             onClick={() => handleDeletePhoto(photo.id)}
                             aria-label={`Delete ${photo.title}`}
-                            className="inline-flex items-center gap-1 text-xs text-[#71717A] dark:text-[#8B8B96] hover:text-red-700 dark:hover:text-red-300 dark:text-red-300 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 text-xs text-[#71717A] dark:text-[#8B8B96] hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             Delete

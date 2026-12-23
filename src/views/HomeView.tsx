@@ -96,17 +96,17 @@ export function HomeView({
                 setSelectedCategory('All');
                 setLightboxIndex(0);
               }}
-              aria-label="Inspect Stone Courtyard Vows in fullscreen"
+              aria-label="Inspect Heritage Courtyard Vows in fullscreen"
               className="group relative block w-full h-[460px] lg:h-[600px] overflow-hidden rounded-xl bg-[#F4F4F5] dark:bg-[#1C1C21] text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
             >
               <SmartImage
                 src={HERO_IMAGE_PATH}
-                alt="Couple standing in a sunlit limestone courtyard after their wedding ceremony"
+                alt="Indian bride in crimson Banarasi lehenga and groom in ivory sherwani standing in a sunlit Udaipur palace courtyard"
                 loading="eager"
                 className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.02]"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-6 text-white">
-                <p className="text-xs text-white/80">Stone Courtyard Vows · San Gimignano</p>
+                <p className="text-xs text-white/80">Heritage Courtyard Vows · Udaipur</p>
               </div>
             </button>
           </div>

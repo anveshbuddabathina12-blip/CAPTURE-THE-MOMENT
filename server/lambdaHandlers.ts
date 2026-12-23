@@ -465,7 +465,6 @@ export async function handleForgotPassword(input: {
 }) {
   const ctx = createLambdaContext('capturing-moments-auth-forgot');
   const email = String(input.email || '').trim().toLowerCase();
-  const portal = input.portal;
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return {
@@ -693,7 +692,7 @@ export async function handleUpdatePhotographerProfile(
 
   return {
     statusCode: 200,
-    body: { user: toPublicUser(updated), lambdaRequestId: ctx.requestId },
+    body: { user: toPublicUser(updated, photographer.activePortal), lambdaRequestId: ctx.requestId },
     ctx,
   };
 }
@@ -763,7 +762,7 @@ export async function handleCreateBooking(
   if (eventTitle.length < 2) {
     return { statusCode: 400, body: { error: 'Please provide an event or session title.' }, ctx };
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+  if (!isValidIsoDate(eventDate)) {
     return { statusCode: 400, body: { error: 'Please choose a valid preferred date.' }, ctx };
   }
   if (!eventTime) {

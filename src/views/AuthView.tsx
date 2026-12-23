@@ -280,8 +280,8 @@ export function AuthView({
           >
             <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21]">
               <SmartImage
-                src="/src/assets/images/portfolio_wedding_reception_1797840581808.jpg"
-                alt="Editorial wedding reception dinner under string lights"
+                src="/src/assets/images/indian_reception_evening_1798004997362.jpg"
+                alt="Traditional Indian wedding reception dinner in a heritage courtyard lit by brass diyas and marigold garlands"
                 loading="eager"
                 className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
@@ -313,8 +313,8 @@ export function AuthView({
           >
             <div className="aspect-[16/10] w-full overflow-hidden bg-[#18181B]">
               <SmartImage
-                src="/src/assets/images/portfolio_portrait_studio_1797840583374.jpg"
-                alt="Editorial portrait studio with tall loft windows"
+                src="/src/assets/images/indian_portrait_classical_1798004997431.jpg"
+                alt="Portrait of an Indian woman wearing an ivory and gold Kanjeevaram silk saree by a heritage courtyard window"
                 loading="eager"
                 className="w-full h-full object-cover object-top opacity-90 transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
@@ -390,13 +390,13 @@ export function AuthView({
           <SmartImage
             src={
               isPhotographer
-                ? '/src/assets/images/portfolio_event_gala_1797840585507.jpg'
-                : '/src/assets/images/portfolio_portrait_studio_1797840583374.jpg'
+                ? '/src/assets/images/indian_cultural_gala_1798004999704.jpg'
+                : '/src/assets/images/indian_portrait_classical_1798004997431.jpg'
             }
             alt={
               isPhotographer
-                ? 'Evening art gallery gala captured from wide architectural angle'
-                : 'Natural window light editorial portrait in minimalist studio'
+                ? 'Evening Indian classical music concert inside a lantern-lit carved sandstone haveli pavilion'
+                : 'Portrait of an Indian woman wearing an ivory and gold Kanjeevaram silk saree by a sunlit heritage window'
             }
             loading="eager"
             className="w-full h-full object-cover object-center"

@@ -114,6 +114,11 @@ export function BookingView({
       return;
     }
 
+    if (!selectedPackage) {
+      setError('Photography packages are still loading. Please try again in a moment.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await api.createBooking(token, {
@@ -454,7 +459,7 @@ export function BookingView({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !selectedPackage}
             className="w-full sm:w-auto px-8 py-3 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-60 transition-colors cursor-pointer"
           >
             {submitting
