@@ -5,24 +5,28 @@ import { formatCurrency } from '../lib/api';
 import { SmartImage } from '../components/SmartImage';
 import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import { ThemeToggle, type ThemeMode } from '../components/ThemeToggle';
-import type { AppRoute, PhotographyPackage } from '../types';
+import type { AppRoute, PhotographyPackage, PhotographerDirectoryItem } from '../types';
 
 interface HomeViewProps {
   packages: PhotographyPackage[];
+  photographers: PhotographerDirectoryItem[];
   theme: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
   onNavigate: (route: AppRoute) => void;
   onSelectPackageForBooking: (packageId: string) => void;
+  onBookWithPhotographer: (photographerId: string) => void;
 }
 
 const PORTFOLIO_FILTERS = ['All', 'Weddings', 'Portraits', 'Birthdays', 'Events', 'Family'] as const;
 
 export function HomeView({
   packages,
+  photographers,
   theme,
   onChangeTheme,
   onNavigate,
   onSelectPackageForBooking,
+  onBookWithPhotographer,
 }: HomeViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -134,7 +138,7 @@ export function HomeView({
       </section>
 
       {/* Editorial Divider Ribbon */}
-      <div className="border-y border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#141417] transition-colors">
+      <div className="border-y border-[#E4DDD1] dark:border-[#27242E] bg-[#F2ECE2]/65 dark:bg-[#141219]/65 backdrop-blur-xs transition-colors">
         <div className="max-w-[1280px] mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
           <span>Weddings · Portraits · Birthdays · Cultural Events · Family Milestones</span>
           <span className="font-mono">Amazon S3 · DynamoDB · AWS Lambda</span>
@@ -216,7 +220,7 @@ export function HomeView({
       </section>
 
       {/* Featured Photography Packages */}
-      <section className="border-t border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#141417] transition-colors">
+      <section className="border-t border-[#E4DDD1] dark:border-[#27242E] bg-[#F2ECE2]/55 dark:bg-[#141219]/60 backdrop-blur-xs transition-colors">
         <div className="max-w-[1280px] mx-auto px-6 py-20">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
             <div className="space-y-2 max-w-xl">
@@ -268,6 +272,93 @@ export function HomeView({
           </div>
         </div>
       </section>
+
+      {/* Meet Our Photographers Roster Preview */}
+      {photographers.length > 0 && (
+        <section className="max-w-[1280px] mx-auto px-6 pt-20">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+            <div className="space-y-2 max-w-xl">
+              <p className="text-xs font-medium text-[#71717A] dark:text-[#8B8B96]">Studio Team</p>
+              <h2 className="font-editorial text-4xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tracking-tight">
+                Meet our photographers
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('photographers')}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              View all profiles
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {photographers.slice(0, 6).map((pg) => {
+              const initials = pg.fullName
+                .split(' ')
+                .filter(Boolean)
+                .map((n) => n[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase();
+              return (
+                <article
+                  key={pg.id}
+                  className="group border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl overflow-hidden flex flex-col justify-between"
+                >
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('photographers')}
+                      className="block w-full aspect-[4/3] overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1D4ED8]"
+                    >
+                      {pg.avatarUrl ? (
+                        <SmartImage
+                          src={pg.avatarUrl}
+                          alt={`Portrait of ${pg.fullName}, ${pg.studioSpecialty} photographer in ${pg.studioCity}`}
+                          className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <span className="w-16 h-16 rounded-full bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] font-editorial text-2xl flex items-center justify-center">
+                            {initials}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                    <div className="p-5 space-y-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="font-editorial text-xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate">
+                          {pg.fullName}
+                        </h3>
+                        <span className="text-[11px] font-mono text-[#71717A] dark:text-[#8B8B96] shrink-0 tabular-nums">
+                          {pg.experienceYears} yrs
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                        {pg.studioSpecialty} · {pg.studioCity}
+                      </p>
+                      <p className="text-xs text-[#71717A] dark:text-[#8B8B96] leading-relaxed line-clamp-2">
+                        {pg.studioBio}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="px-5 pb-5">
+                    <button
+                      type="button"
+                      onClick={() => onBookWithPhotographer(pg.id)}
+                      className="w-full py-2 px-3 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md hover:bg-[#0D0D0F] hover:text-white hover:border-[#0D0D0F] dark:hover:bg-white dark:hover:text-[#0D0D0F] dark:hover:border-white transition-colors cursor-pointer"
+                    >
+                      Book with {pg.fullName.split(' ')[0]}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Client Endorsement & Cloud Workflow CTA */}
       <section className="max-w-[1280px] mx-auto px-6 pt-20">

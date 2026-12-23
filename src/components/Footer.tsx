@@ -10,7 +10,7 @@ interface FooterProps {
 
 export function Footer({ onNavigate, onOpenPortal, theme, onChangeTheme }: FooterProps) {
   return (
-    <footer className="border-t border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#141417] mt-24 transition-colors">
+    <footer className="border-t border-[#E4DDD1] dark:border-[#27242E] bg-[#F2ECE2]/85 dark:bg-[#111015]/90 backdrop-blur-sm mt-24 transition-colors">
       <div className="max-w-[1280px] mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-3 gap-10">
         <div className="space-y-4">
           <p className="font-editorial text-2xl font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
@@ -34,6 +34,15 @@ export function Footer({ onNavigate, onOpenPortal, theme, onChangeTheme }: Foote
                 className="hover:text-[#0D0D0F] dark:hover:text-white transition-colors cursor-pointer"
               >
                 Selected Portfolio
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => onNavigate('photographers')}
+                className="hover:text-[#0D0D0F] dark:hover:text-white transition-colors cursor-pointer"
+              >
+                Our Photographers
               </button>
             </li>
             <li>

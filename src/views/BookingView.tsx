@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Camera, Clock, MapPin, ShieldCheck, Sparkles } from 'lucide-react';
-import { AVAILABLE_TIME_SLOTS } from '../data/studioShowcase';
+import { Calendar, Camera, Clock, MapPin, ShieldCheck, Sparkles, Tag, X } from 'lucide-react';
+import { AVAILABLE_TIME_SLOTS, DAYPART_TIME_SLOTS } from '../data/studioShowcase';
+import { SmartImage } from '../components/SmartImage';
 import {
   api,
   computeEndTime,
@@ -11,6 +12,7 @@ import {
 } from '../lib/api';
 import type {
   BookingRecord,
+  CouponInfo,
   PhotographyPackage,
   PhotographerDirectoryItem,
   PublicUser,
@@ -22,6 +24,7 @@ interface BookingViewProps {
   packages: PhotographyPackage[];
   photographers: PhotographerDirectoryItem[];
   initialPackageId: string;
+  initialPhotographerId?: string;
   user: PublicUser | null;
   token: string | null;
   onRequireAuth: (message: string) => void;
@@ -38,6 +41,7 @@ export function BookingView({
   packages,
   photographers,
   initialPackageId,
+  initialPhotographerId = 'auto',
   user,
   token,
   onRequireAuth,
@@ -46,15 +50,28 @@ export function BookingView({
   const [packageId, setPackageId] = useState(
     initialPackageId || packages[0]?.id || 'wedding-signature'
   );
-  const [photographerId, setPhotographerId] = useState<string>('auto');
+  const [photographerId, setPhotographerId] = useState<string>(initialPhotographerId || 'auto');
   const [eventTitle, setEventTitle] = useState('');
   const [eventDate, setEventDate] = useState(getDefaultDate());
-  const [eventTime, setEventTime] = useState<string>(AVAILABLE_TIME_SLOTS[2]);
+  const [eventTime, setEventTime] = useState<string>(AVAILABLE_TIME_SLOTS[9]); // 09:00 AM
+  const [selectedDaypart, setSelectedDaypart] = useState<string>('all');
   const [durationHours, setDurationHours] = useState<number>(10);
   const [hasCustomDuration, setHasCustomDuration] = useState<boolean>(false);
   const [location, setLocation] = useState('');
   const [guestCount, setGuestCount] = useState(40);
   const [notes, setNotes] = useState('');
+  const [availableCoupons, setAvailableCoupons] = useState<CouponInfo[]>([]);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    label: string;
+    originalPriceUsd: number;
+    discountAmountUsd: number;
+    finalPriceUsd: number;
+    discountInr: number;
+  } | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -79,6 +96,19 @@ export function BookingView({
     }
   }, [selectedPackage, baseHours, hasCustomDuration]);
 
+  useEffect(() => {
+    if (initialPhotographerId) {
+      setPhotographerId(initialPhotographerId);
+    }
+  }, [initialPhotographerId]);
+
+  useEffect(() => {
+    api
+      .getCoupons()
+      .then((res) => setAvailableCoupons(res.coupons))
+      .catch(() => setAvailableCoupons([]));
+  }, []);
+
   const isCustomDuration = Math.abs(durationHours - baseHours) > 0.01;
   const hourlyRateUsd = selectedPackage ? selectedPackage.priceUsd / baseHours : 0;
   const estimatedPriceUsd = selectedPackage
@@ -86,6 +116,74 @@ export function BookingView({
       ? Math.max(1, Math.round(durationHours * hourlyRateUsd))
       : selectedPackage.priceUsd
     : 0;
+  const finalPayableUsd = appliedCoupon ? appliedCoupon.finalPriceUsd : estimatedPriceUsd;
+
+  // Re-validate applied coupon whenever package or duration changes
+  useEffect(() => {
+    if (!appliedCoupon || !selectedPackage) return;
+    let cancelled = false;
+    api
+      .validateCoupon({
+        code: appliedCoupon.code,
+        packageId: selectedPackage.id,
+        durationHours,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          setAppliedCoupon(res.coupon);
+          setCouponError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAppliedCoupon(null);
+          setCouponError(err instanceof Error ? err.message : 'Coupon no longer applies.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPackage?.id, durationHours]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleApplyCoupon = async (rawCode?: string) => {
+    const code = (rawCode ?? couponInput).trim().toUpperCase();
+    if (!code) {
+      setCouponError('Please enter a coupon code.');
+      return;
+    }
+    if (!selectedPackage) {
+      setCouponError('Please wait for packages to load.');
+      return;
+    }
+    setCouponInput(code);
+    setCouponError('');
+    setCouponLoading(true);
+    try {
+      const res = await api.validateCoupon({
+        code,
+        packageId: selectedPackage.id,
+        durationHours,
+      });
+      setAppliedCoupon(res.coupon);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Invalid coupon code.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
+  };
+
+  const visibleDayparts = useMemo(() => {
+    if (selectedDaypart === 'all') return DAYPART_TIME_SLOTS;
+    return DAYPART_TIME_SLOTS.filter((g) => g.id === selectedDaypart);
+  }, [selectedDaypart]);
+
   const endTimeLabel = useMemo(
     () => computeEndTime(eventTime, durationHours),
     [eventTime, durationHours]
@@ -128,6 +226,7 @@ export function BookingView({
         eventTime,
         durationHours,
         photographerId,
+        ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
         location,
         guestCount,
         notes,
@@ -225,26 +324,62 @@ export function BookingView({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">Start Time</span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {AVAILABLE_TIME_SLOTS.map((slot) => {
-                  const active = eventTime === slot;
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => setEventTime(slot)}
-                      className={`py-2 px-3 text-xs font-mono rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] border-[#0D0D0F] dark:border-white'
-                          : 'bg-white dark:bg-[#141417] text-[#52525B] dark:text-[#A1A1AA] border-[#E4E4E7] dark:border-[#27272A] hover:border-[#0D0D0F] dark:hover:border-white'
-                      }`}
-                    >
-                      {slot}
-                    </button>
-                  );
-                })}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                  Start Time (24-hour availability)
+                </span>
+                <div className="flex items-center gap-1 p-0.5 bg-[#F2ECE2] dark:bg-[#1C1C21] rounded-lg overflow-x-auto max-w-full">
+                  {[
+                    { id: 'all', label: 'All 24h' },
+                    ...DAYPART_TIME_SLOTS.map((g) => ({ id: g.id, label: g.label })),
+                  ].map((tab) => {
+                    const activeTab = selectedDaypart === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setSelectedDaypart(tab.id)}
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          activeTab
+                            ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                            : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {visibleDayparts.map((group) => (
+                  <div key={group.id} className="space-y-1.5">
+                    <p className="text-[11px] text-[#71717A] dark:text-[#8B8B96]">
+                      {group.label} · {group.range}
+                    </p>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 gap-1.5">
+                      {group.slots.map((slot) => {
+                        const active = eventTime === slot;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => setEventTime(slot)}
+                            className={`py-2 px-2 text-[11px] font-mono rounded-md border transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                              active
+                                ? 'bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] border-[#0D0D0F] dark:border-white'
+                                : 'bg-white/90 dark:bg-[#141417] text-[#52525B] dark:text-[#A1A1AA] border-[#E4DDD1] dark:border-[#27242E] hover:border-[#0D0D0F] dark:hover:border-white'
+                            }`}
+                          >
+                            {slot}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -375,9 +510,17 @@ export function BookingView({
                         : 'border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] hover:border-[#A1A1AA] dark:hover:border-[#52525B]'
                     }`}
                   >
-                    <span className="w-8 h-8 rounded-full bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] text-xs font-semibold flex items-center justify-center shrink-0">
-                      {initials}
-                    </span>
+                    {pg.avatarUrl ? (
+                      <SmartImage
+                        src={pg.avatarUrl}
+                        alt={pg.fullName}
+                        className="w-10 h-10 rounded-full object-cover object-top shrink-0 border border-[#E4E4E7] dark:border-[#3F3F46]"
+                      />
+                    ) : (
+                      <span className="w-10 h-10 rounded-full bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] text-xs font-semibold flex items-center justify-center shrink-0">
+                        {initials}
+                      </span>
+                    )}
                     <div className="min-w-0 space-y-0.5">
                       <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate">
                         {pg.fullName}
@@ -514,11 +657,103 @@ export function BookingView({
             </p>
           </div>
 
-          <div className="border-t border-[#E4E4E7] dark:border-[#27272A] pt-5 space-y-1.5">
-            <div className="flex items-baseline justify-between">
+          {/* Discount Coupon Box */}
+          <div className="border-t border-[#E4DDD1] dark:border-[#27242E] pt-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="book-coupon" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                <Tag className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                Discount Coupon
+              </label>
+              {appliedCoupon && (
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#71717A] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                  Remove
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                id="book-coupon"
+                type="text"
+                value={couponInput}
+                onChange={(e) => {
+                  setCouponInput(e.target.value.toUpperCase());
+                  if (couponError) setCouponError('');
+                }}
+                placeholder="e.g. WELCOME10"
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono uppercase border border-[#D4CFC5] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] text-[#0D0D0F] dark:text-[#F4F4F5] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              />
+              <button
+                type="button"
+                disabled={couponLoading || !selectedPackage}
+                onClick={() => void handleApplyCoupon()}
+                className="px-4 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-60 transition-colors shrink-0 cursor-pointer"
+              >
+                {couponLoading ? 'Checking...' : 'Apply'}
+              </button>
+            </div>
+
+            {couponError && (
+              <p role="alert" className="text-[11px] text-red-700 dark:text-red-300">
+                {couponError}
+              </p>
+            )}
+
+            {appliedCoupon && (
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                {appliedCoupon.code} applied — you save {formatCurrency(appliedCoupon.discountAmountUsd)} ({appliedCoupon.label}).
+              </p>
+            )}
+
+            {availableCoupons.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <p className="text-[11px] text-[#71717A] dark:text-[#8B8B96]">Available offers (click to apply):</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {availableCoupons.map((c) => {
+                    const isApplied = appliedCoupon?.code === c.code;
+                    return (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => void handleApplyCoupon(c.code)}
+                        title={c.description}
+                        className={`px-2.5 py-1 text-[11px] font-mono rounded-md border transition-colors cursor-pointer ${
+                          isApplied
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-white/80 dark:bg-[#141417] border-[#E4DDD1] dark:border-[#3F3F46] text-[#52525B] dark:text-[#A1A1AA] hover:border-[#0D0D0F] dark:hover:border-white'
+                        }`}
+                      >
+                        {c.code}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-[#E4DDD1] dark:border-[#27242E] pt-5 space-y-2">
+            <div className="flex items-baseline justify-between text-xs text-[#52525B] dark:text-[#A1A1AA]">
+              <span>Package Subtotal</span>
+              <span className="font-mono tabular-nums">{formatCurrency(estimatedPriceUsd)}</span>
+            </div>
+            {appliedCoupon && (
+              <div className="flex items-baseline justify-between text-xs text-emerald-700 dark:text-emerald-400">
+                <span>Discount ({appliedCoupon.code})</span>
+                <span className="font-mono tabular-nums">
+                  −{formatCurrency(appliedCoupon.discountAmountUsd)}
+                </span>
+              </div>
+            )}
+            <div className="flex items-baseline justify-between pt-2 border-t border-[#E4DDD1]/80 dark:border-[#27242E]">
               <span className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">Estimated Total</span>
               <span className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
-                {formatCurrency(estimatedPriceUsd)}
+                {formatCurrency(finalPayableUsd)}
               </span>
             </div>
             <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] text-right">

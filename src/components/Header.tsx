@@ -25,6 +25,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
 
   const navItems: { label: string; route: AppRoute }[] = [
     { label: 'Portfolio', route: 'home' },
+    { label: 'Photographers', route: 'photographers' },
     { label: 'Packages', route: 'packages' },
     { label: 'Book', route: 'book' },
     { label: 'Architecture', route: 'architecture' },
@@ -35,7 +36,7 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0D0D0F]/95 backdrop-blur-sm border-b border-[#E4E4E7] dark:border-[#27272A] transition-colors">
+    <header className="sticky top-0 z-40 bg-[#FAF7F2]/85 dark:bg-[#0B0A0E]/85 backdrop-blur-md border-b border-[#E4DDD1] dark:border-[#27242E] transition-colors">
       <div className="max-w-[1280px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
         {/* Zone 1: Single text wordmark */}
         <button

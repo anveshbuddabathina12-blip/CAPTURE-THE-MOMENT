@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -13,6 +13,8 @@ import {
   QrCode,
   ShieldCheck,
   Smartphone,
+  Tag,
+  X,
 } from 'lucide-react';
 import {
   api,
@@ -21,12 +23,13 @@ import {
   formatDurationLabel,
   formatReadableDate,
 } from '../lib/api';
-import type { BookingRecord, PaymentMethod } from '../types';
+import type { BookingRecord, CouponInfo, PaymentMethod } from '../types';
 
 interface PaymentViewProps {
   booking: BookingRecord;
   token: string;
   merchantUpiId?: string;
+  onBookingUpdated?: (booking: BookingRecord) => void;
   onPaid: (booking: BookingRecord) => void;
   onPayLater: () => void;
 }
@@ -115,10 +118,17 @@ export function PaymentView({
   booking,
   token,
   merchantUpiId = 'capturingmoments@okaxis',
+  onBookingUpdated,
   onPaid,
   onPayLater,
 }: PaymentViewProps) {
   const [method, setMethod] = useState<PaymentMethod>('upi_qr');
+
+  // Coupon state
+  const [availableCoupons, setAvailableCoupons] = useState<CouponInfo[]>([]);
+  const [couponInput, setCouponInput] = useState(booking.couponCode || '');
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState('');
 
   // UPI state
   const [upiApp, setUpiApp] = useState<string>(UPI_APPS[0]);
@@ -137,6 +147,50 @@ export function PaymentView({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .getCoupons()
+      .then((res) => setAvailableCoupons(res.coupons))
+      .catch(() => setAvailableCoupons([]));
+  }, []);
+
+  useEffect(() => {
+    setCouponInput(booking.couponCode || '');
+  }, [booking.couponCode]);
+
+  const handleApplyCoupon = async (rawCode?: string) => {
+    const code = (rawCode ?? couponInput).trim().toUpperCase();
+    setCouponError('');
+    if (!code) {
+      setCouponError('Please enter a coupon code.');
+      return;
+    }
+    setCouponInput(code);
+    setCouponLoading(true);
+    try {
+      const res = await api.applyBookingCoupon(token, booking.id, code);
+      onBookingUpdated?.(res.booking);
+    } catch (err) {
+      setCouponError(err instanceof Error ? err.message : 'Unable to apply coupon.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = async () => {
+    setCouponError('');
+    setCouponLoading(true);
+    try {
+      const res = await api.applyBookingCoupon(token, booking.id, '');
+      setCouponInput('');
+      onBookingUpdated?.(res.booking);
+    } catch (err) {
+      setCouponError(err instanceof Error ? err.message : 'Unable to remove coupon.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
 
   const handleCopyUpi = async () => {
     try {
@@ -634,16 +688,95 @@ export function PaymentView({
             </div>
           </div>
 
-          <div className="border-t border-[#E4E4E7] dark:border-[#27272A] pt-5 space-y-2 text-sm">
+          <div className="border-t border-[#E4DDD1] dark:border-[#27242E] pt-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="pay-coupon" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                <Tag className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                Coupon Code
+              </label>
+              {booking.couponCode && (
+                <button
+                  type="button"
+                  disabled={couponLoading}
+                  onClick={() => void handleRemoveCoupon()}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#71717A] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                  Remove
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                id="pay-coupon"
+                type="text"
+                value={couponInput}
+                onChange={(e) => {
+                  setCouponInput(e.target.value.toUpperCase());
+                  if (couponError) setCouponError('');
+                }}
+                placeholder="Enter promo code"
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono uppercase border border-[#D4CFC5] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] text-[#0D0D0F] dark:text-[#F4F4F5] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              />
+              <button
+                type="button"
+                disabled={couponLoading}
+                onClick={() => void handleApplyCoupon()}
+                className="px-4 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-60 transition-colors shrink-0 cursor-pointer"
+              >
+                {couponLoading ? '...' : 'Apply'}
+              </button>
+            </div>
+            {couponError && (
+              <p role="alert" className="text-[11px] text-red-700 dark:text-red-300">
+                {couponError}
+              </p>
+            )}
+            {availableCoupons.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {availableCoupons.map((c) => {
+                  const active = booking.couponCode === c.code;
+                  return (
+                    <button
+                      key={c.code}
+                      type="button"
+                      disabled={couponLoading}
+                      onClick={() => void handleApplyCoupon(c.code)}
+                      title={c.description}
+                      className={`px-2 py-1 text-[11px] font-mono rounded-md border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-white/80 dark:bg-[#141417] border-[#E4DDD1] dark:border-[#3F3F46] text-[#52525B] dark:text-[#A1A1AA] hover:border-[#0D0D0F] dark:hover:border-white'
+                      }`}
+                    >
+                      {c.code}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-[#E4DDD1] dark:border-[#27242E] pt-5 space-y-2 text-sm">
             <div className="flex items-baseline justify-between text-[#52525B] dark:text-[#A1A1AA]">
               <span>Session package</span>
-              <span className="font-mono tabular-nums">{formattedTotal}</span>
+              <span className="font-mono tabular-nums">
+                {formatCurrency(booking.originalPriceUsd ?? booking.priceUsd)}
+              </span>
             </div>
+            {booking.couponCode && booking.discountAmountUsd ? (
+              <div className="flex items-baseline justify-between text-emerald-700 dark:text-emerald-400">
+                <span>Discount ({booking.couponCode})</span>
+                <span className="font-mono tabular-nums">
+                  −{formatCurrency(booking.discountAmountUsd)}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-baseline justify-between text-[#52525B] dark:text-[#A1A1AA]">
               <span>S3 archival gallery</span>
               <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Included</span>
             </div>
-            <div className="flex items-baseline justify-between pt-3 border-t border-[#E4E4E7] dark:border-[#27272A]">
+            <div className="flex items-baseline justify-between pt-3 border-t border-[#E4DDD1] dark:border-[#27242E]">
               <span className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">Amount Due</span>
               <span className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
                 {formattedTotal}

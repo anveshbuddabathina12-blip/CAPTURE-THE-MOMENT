@@ -61,9 +61,31 @@ export function ConfirmationView({
             <dt className="text-xs text-[#71717A] dark:text-[#8B8B96]">Package &amp; Rate</dt>
             <dd className="text-[#0D0D0F] dark:text-[#F4F4F5] mt-1">
               {booking.packageName} ·{' '}
-              <span className="font-mono tabular-nums">{formatCurrency(booking.priceUsd)}</span>
+              {booking.couponCode && booking.originalPriceUsd ? (
+                <>
+                  <span className="font-mono line-through text-[#71717A] dark:text-[#8B8B96] mr-1.5 tabular-nums">
+                    {formatCurrency(booking.originalPriceUsd)}
+                  </span>
+                  <span className="font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {formatCurrency(booking.priceUsd)}
+                  </span>
+                </>
+              ) : (
+                <span className="font-mono tabular-nums">{formatCurrency(booking.priceUsd)}</span>
+              )}
             </dd>
           </div>
+          {booking.couponCode && booking.discountAmountUsd ? (
+            <div>
+              <dt className="text-xs text-[#71717A] dark:text-[#8B8B96]">Coupon Applied</dt>
+              <dd className="text-emerald-700 dark:text-emerald-400 mt-1 text-sm font-medium">
+                <span className="font-mono">{booking.couponCode}</span> · Saved{' '}
+                <span className="font-mono tabular-nums">
+                  {formatCurrency(booking.discountAmountUsd)}
+                </span>
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="text-xs text-[#71717A] dark:text-[#8B8B96]">Date &amp; Time</dt>
             <dd className="text-[#0D0D0F] dark:text-[#F4F4F5] mt-1">

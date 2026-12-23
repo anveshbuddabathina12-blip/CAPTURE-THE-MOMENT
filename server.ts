@@ -19,6 +19,8 @@ import {
 } from './server/cloudStorage.ts';
 import {
   PHOTOGRAPHY_PACKAGES,
+  STUDIO_COUPONS,
+  handleApplyBookingCoupon,
   handleCreateBooking,
   handleDeleteBooking,
   handleDeleteLoginHistoryByDate,
@@ -43,6 +45,7 @@ import {
   handleUpdateBookingStatus,
   handleUpdatePhotographerProfile,
   handleUploadPhotos,
+  handleValidateCoupon,
   recordLoginEvent,
 } from './server/lambdaHandlers.ts';
 import {
@@ -134,6 +137,24 @@ app.get('/api/packages', (_req, res) => {
     packages: PHOTOGRAPHY_PACKAGES,
     merchantUpiId: (process.env['STUDIO_UPI_ID'] || '').trim() || 'capturingmoments@okaxis',
   });
+});
+
+// Public coupon catalog & server-side validation preview
+app.get('/api/coupons', (_req, res) => {
+  res.json({ coupons: STUDIO_COUPONS });
+});
+
+app.post('/api/coupons/validate', async (req, res, next) => {
+  try {
+    const result = await handleValidateCoupon({
+      code: req.body?.code,
+      packageId: req.body?.packageId,
+      durationHours: req.body?.durationHours,
+    });
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Public photographer directory (safe profile fields only; never email/phone/hashes)
@@ -467,6 +488,19 @@ app.patch('/api/bookings/:id', requireAuth, async (req: AuthenticatedRequest, re
 app.delete('/api/bookings/:id', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const result = await handleDeleteBooking(req.user!, String(req.params.id));
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/bookings/:id/coupon', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleApplyBookingCoupon(
+      req.user!,
+      String(req.params.id),
+      typeof req.body?.code === 'string' ? req.body.code : ''
+    );
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);

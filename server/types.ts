@@ -71,11 +71,19 @@ export interface RequestClientMeta {
 export interface PhotographerDirectoryItem {
   id: string;
   fullName: string;
+  title?: string;
   studioSpecialty: string;
   studioCity: string;
   studioBio: string;
   experienceYears: number;
   completedShoots: number;
+  avatarUrl?: string;
+  cameraGear?: string;
+  languages?: string;
+  styleTags?: string[];
+  featuredWork?: string;
+  availability?: string;
+  isStudioRoster?: boolean;
 }
 
 export type PaymentMethod = 'upi' | 'upi_qr' | 'credit_card' | 'debit_card' | 'net_banking';
@@ -103,6 +111,10 @@ export interface BookingRecord {
   serviceCategory: string;
   packageId: string;
   packageName: string;
+  originalPriceUsd?: number;
+  couponCode?: string;
+  couponLabel?: string;
+  discountAmountUsd?: number;
   priceUsd: number;
   eventTitle: string;
   eventDate: string;

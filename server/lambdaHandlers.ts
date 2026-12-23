@@ -24,6 +24,7 @@ import {
   dbRecordLoginHistory,
   dbSavePasswordReset,
   dbStudioUpdateBookingStatus,
+  dbUpdateBookingPricing,
   dbUpdateBookingStatus,
   dbUpdatePhotographerProfile,
   dbUpdateUserPassword,
@@ -45,6 +46,9 @@ import {
   toPublicUser,
   verifyPassword,
 } from './auth.ts';
+import { STUDIO_PHOTOGRAPHERS } from './studioPhotographers.ts';
+import { STUDIO_COUPONS, evaluateCoupon } from './coupons.ts';
+export { STUDIO_COUPONS };
 import type {
   AuthProvider,
   BookingRecord,
@@ -634,10 +638,41 @@ function parsePackageHours(duration: string): number {
 export async function handleListPhotographers() {
   const ctx = createLambdaContext('capturing-moments-photographers-list');
   const [users, bookings] = await Promise.all([dbListAllUsers(), dbListAllBookings()]);
-  const photographers: PhotographerDirectoryItem[] = users
+
+  const rosterIds = new Set(STUDIO_PHOTOGRAPHERS.map((p) => p.id));
+  const rosterNames = new Set(STUDIO_PHOTOGRAPHERS.map((p) => p.fullName.trim().toLowerCase()));
+
+  const rosterItems: PhotographerDirectoryItem[] = STUDIO_PHOTOGRAPHERS.map((p) => ({
+    id: p.id,
+    fullName: p.fullName,
+    title: p.title,
+    studioSpecialty: p.studioSpecialty,
+    studioCity: p.studioCity,
+    studioBio: p.studioBio,
+    experienceYears: p.experienceYears,
+    completedShoots:
+      p.baseCompletedShoots +
+      bookings.filter((b) => b.photographerId === p.id && b.status === 'Completed').length,
+    avatarUrl: p.avatarUrl,
+    cameraGear: p.cameraGear,
+    languages: p.languages,
+    styleTags: [...p.styleTags],
+    featuredWork: p.featuredWork,
+    availability: p.availability,
+    isStudioRoster: true,
+  }));
+
+  const registeredItems: PhotographerDirectoryItem[] = users
+    .filter(
+      (u) =>
+        !rosterIds.has(u.id) &&
+        !rosterNames.has(u.fullName.trim().toLowerCase()) &&
+        (u.role === 'photographer' || Boolean(u.studioBio) || Boolean(u.studioSpecialty))
+    )
     .map((u) => ({
       id: u.id,
       fullName: u.fullName,
+      title: 'Studio Photographer',
       studioSpecialty: u.studioSpecialty || 'Weddings & Events',
       studioCity: u.studioCity || 'Available Nationwide',
       studioBio:
@@ -648,7 +683,11 @@ export async function handleListPhotographers() {
       completedShoots: bookings.filter(
         (b) => b.photographerId === u.id && b.status === 'Completed'
       ).length,
+      availability: 'Open for bookings',
+      isStudioRoster: false,
     }));
+
+  const photographers: PhotographerDirectoryItem[] = [...rosterItems, ...registeredItems];
 
   return {
     statusCode: 200,
@@ -697,6 +736,92 @@ export async function handleUpdatePhotographerProfile(
   };
 }
 
+export async function handleValidateCoupon(input: {
+  code?: string;
+  packageId?: string;
+  durationHours?: number;
+}) {
+  const ctx = createLambdaContext('capturing-moments-coupon-validate');
+  const pkg = PHOTOGRAPHY_PACKAGES.find((p) => p.id === input.packageId);
+  if (!pkg) {
+    return { statusCode: 400, body: { error: 'Please select a valid package first.' }, ctx };
+  }
+  const baseHours = parsePackageHours(pkg.duration);
+  const rawDuration =
+    input.durationHours === undefined || input.durationHours === null
+      ? baseHours
+      : Number(input.durationHours);
+  const durationHours =
+    Number.isFinite(rawDuration) && rawDuration >= 1 && rawDuration <= 16
+      ? Math.round(rawDuration * 2) / 2
+      : baseHours;
+  const isCustomDuration = Math.abs(durationHours - baseHours) > 0.01;
+  const originalPriceUsd = isCustomDuration
+    ? Math.max(1, Math.round(durationHours * (pkg.priceUsd / baseHours)))
+    : pkg.priceUsd;
+
+  const result = evaluateCoupon(String(input.code || ''), originalPriceUsd, pkg.category);
+  if (!result.ok) {
+    return { statusCode: 400, body: { error: result.error }, ctx };
+  }
+  return {
+    statusCode: 200,
+    body: { coupon: result.applied, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
+export async function handleApplyBookingCoupon(
+  user: PublicUser,
+  bookingId: string,
+  code?: string | null
+) {
+  const ctx = createLambdaContext('capturing-moments-booking-coupon');
+  const booking = await dbGetBookingById(bookingId);
+  if (!booking || booking.userId !== user.id) {
+    return { statusCode: 404, body: { error: 'Booking not found.' }, ctx };
+  }
+  if (booking.paymentStatus === 'Paid') {
+    return { statusCode: 400, body: { error: 'Coupons cannot be changed after payment.' }, ctx };
+  }
+  if (booking.status === 'Cancelled') {
+    return { statusCode: 400, body: { error: 'Coupons cannot be applied to cancelled bookings.' }, ctx };
+  }
+
+  const originalPriceUsd = booking.originalPriceUsd ?? booking.priceUsd;
+  const trimmed = String(code || '').trim();
+  if (!trimmed) {
+    const updated = await dbUpdateBookingPricing(booking.id, user.id, {
+      originalPriceUsd,
+      priceUsd: originalPriceUsd,
+    });
+    return {
+      statusCode: 200,
+      body: { booking: updated, removed: true, lambdaRequestId: ctx.requestId },
+      ctx,
+    };
+  }
+
+  const result = evaluateCoupon(trimmed, originalPriceUsd, booking.serviceCategory);
+  if (!result.ok) {
+    return { statusCode: 400, body: { error: result.error }, ctx };
+  }
+
+  const updated = await dbUpdateBookingPricing(booking.id, user.id, {
+    originalPriceUsd: result.applied.originalPriceUsd,
+    priceUsd: result.applied.finalPriceUsd,
+    couponCode: result.applied.code,
+    couponLabel: result.applied.label,
+    discountAmountUsd: result.applied.discountAmountUsd,
+  });
+
+  return {
+    statusCode: 200,
+    body: { booking: updated, coupon: result.applied, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
 // Lambda: createBooking
 export async function handleCreateBooking(
   user: PublicUser,
@@ -707,6 +832,7 @@ export async function handleCreateBooking(
     eventTime: string;
     durationHours?: number;
     photographerId?: string;
+    couponCode?: string;
     location: string;
     guestCount?: number;
     notes?: string;
@@ -729,16 +855,22 @@ export async function handleCreateBooking(
   let photographerName = 'Auto-assigned by Studio';
   const requestedPhotographerId = String(input.photographerId || '').trim();
   if (requestedPhotographerId && requestedPhotographerId !== 'auto') {
-    const chosen = await dbFindUserById(requestedPhotographerId);
-    if (!chosen) {
-      return {
-        statusCode: 400,
-        body: { error: 'Selected photographer is no longer available. Please choose another.' },
-        ctx,
-      };
+    const rosterMatch = STUDIO_PHOTOGRAPHERS.find((p) => p.id === requestedPhotographerId);
+    if (rosterMatch) {
+      photographerId = rosterMatch.id;
+      photographerName = rosterMatch.fullName;
+    } else {
+      const chosen = await dbFindUserById(requestedPhotographerId);
+      if (!chosen) {
+        return {
+          statusCode: 400,
+          body: { error: 'Selected photographer is no longer available. Please choose another.' },
+          ctx,
+        };
+      }
+      photographerId = chosen.id;
+      photographerName = chosen.fullName;
     }
-    photographerId = chosen.id;
-    photographerName = chosen.fullName;
   }
 
   const baseHours = parsePackageHours(pkg.duration);
@@ -755,9 +887,25 @@ export async function handleCreateBooking(
   const durationHours = Math.round(rawDuration * 2) / 2;
   const isCustomDuration = Math.abs(durationHours - baseHours) > 0.01;
   const hourlyRateUsd = pkg.priceUsd / baseHours;
-  const authoritativePriceUsd = isCustomDuration
+  const baseAuthoritativePriceUsd = isCustomDuration
     ? Math.max(1, Math.round(durationHours * hourlyRateUsd))
     : pkg.priceUsd;
+
+  let authoritativePriceUsd = baseAuthoritativePriceUsd;
+  let couponCode: string | undefined;
+  let couponLabel: string | undefined;
+  let discountAmountUsd: number | undefined;
+  const requestedCoupon = String(input.couponCode || '').trim();
+  if (requestedCoupon) {
+    const evalResult = evaluateCoupon(requestedCoupon, baseAuthoritativePriceUsd, pkg.category);
+    if (!evalResult.ok) {
+      return { statusCode: 400, body: { error: evalResult.error }, ctx };
+    }
+    authoritativePriceUsd = evalResult.applied.finalPriceUsd;
+    couponCode = evalResult.applied.code;
+    couponLabel = evalResult.applied.label;
+    discountAmountUsd = evalResult.applied.discountAmountUsd;
+  }
 
   if (eventTitle.length < 2) {
     return { statusCode: 400, body: { error: 'Please provide an event or session title.' }, ctx };
@@ -787,6 +935,8 @@ export async function handleCreateBooking(
     serviceCategory: pkg.category,
     packageId: pkg.id,
     packageName: pkg.name,
+    originalPriceUsd: baseAuthoritativePriceUsd,
+    ...(couponCode ? { couponCode, couponLabel, discountAmountUsd } : {}),
     priceUsd: authoritativePriceUsd,
     eventTitle,
     eventDate,

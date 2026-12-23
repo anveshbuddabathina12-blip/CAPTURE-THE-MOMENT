@@ -80,13 +80,32 @@ export const SERVICE_CATEGORIES = [
   'Other',
 ] as const;
 
-export const AVAILABLE_TIME_SLOTS = [
-  '08:00 AM',
-  '09:30 AM',
-  '11:00 AM',
-  '01:30 PM',
-  '03:30 PM',
-  '05:00 PM',
-  '06:30 PM',
-  '08:00 PM',
+export const DAYPART_TIME_SLOTS = [
+  {
+    id: 'night',
+    label: 'Night',
+    range: '12 AM – 4 AM',
+    slots: ['12:00 AM', '01:00 AM', '02:00 AM', '03:00 AM', '04:00 AM'],
+  },
+  {
+    id: 'morning',
+    label: 'Morning',
+    range: '5 AM – 11 AM',
+    slots: ['05:00 AM', '06:00 AM', '07:00 AM', '08:00 AM', '09:00 AM', '10:00 AM', '11:00 AM'],
+  },
+  {
+    id: 'afternoon',
+    label: 'Afternoon',
+    range: '12 PM – 4 PM',
+    slots: ['12:00 PM', '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM'],
+  },
+  {
+    id: 'evening',
+    label: 'Evening',
+    range: '5 PM – 11 PM',
+    slots: ['05:00 PM', '06:00 PM', '07:00 PM', '08:00 PM', '09:00 PM', '10:00 PM', '11:00 PM'],
+  },
 ] as const;
+
+export const AVAILABLE_TIME_SLOTS = DAYPART_TIME_SLOTS.flatMap((group) => group.slots);
+

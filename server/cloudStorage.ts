@@ -757,6 +757,91 @@ export async function dbRecordBookingPayment(
   return db.bookings[idx];
 }
 
+export async function dbUpdateBookingPricing(
+  bookingId: string,
+  userId: string,
+  pricing: {
+    originalPriceUsd: number;
+    priceUsd: number;
+    couponCode?: string;
+    couponLabel?: string;
+    discountAmountUsd?: number;
+  }
+): Promise<BookingRecord | null> {
+  const existing = await dbGetBookingById(bookingId);
+  if (!existing || existing.userId !== userId) return null;
+
+  const updatedAt = new Date().toISOString();
+  const clearCoupon = !pricing.couponCode;
+
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    await dynamoDocClient.send(
+      new UpdateCommand({
+        TableName: awsConfig.bookingsTable,
+        Key: { id: bookingId },
+        UpdateExpression: clearCoupon
+          ? 'SET originalPriceUsd = :orig, priceUsd = :price, updatedAt = :updatedAt REMOVE couponCode, couponLabel, discountAmountUsd'
+          : 'SET originalPriceUsd = :orig, priceUsd = :price, couponCode = :code, couponLabel = :label, discountAmountUsd = :disc, updatedAt = :updatedAt',
+        ConditionExpression: 'userId = :uid',
+        ExpressionAttributeValues: clearCoupon
+          ? {
+              ':orig': pricing.originalPriceUsd,
+              ':price': pricing.priceUsd,
+              ':updatedAt': updatedAt,
+              ':uid': userId,
+            }
+          : {
+              ':orig': pricing.originalPriceUsd,
+              ':price': pricing.priceUsd,
+              ':code': pricing.couponCode,
+              ':label': pricing.couponLabel || '',
+              ':disc': pricing.discountAmountUsd || 0,
+              ':updatedAt': updatedAt,
+              ':uid': userId,
+            },
+      })
+    );
+    const updated: BookingRecord = {
+      ...existing,
+      originalPriceUsd: pricing.originalPriceUsd,
+      priceUsd: pricing.priceUsd,
+      updatedAt,
+    };
+    if (clearCoupon) {
+      delete updated.couponCode;
+      delete updated.couponLabel;
+      delete updated.discountAmountUsd;
+    } else {
+      updated.couponCode = pricing.couponCode;
+      updated.couponLabel = pricing.couponLabel;
+      updated.discountAmountUsd = pricing.discountAmountUsd;
+    }
+    return updated;
+  }
+
+  const db = readLocalDb();
+  const idx = db.bookings.findIndex((b) => b.id === bookingId && b.userId === userId);
+  if (idx === -1) return null;
+  const updated: BookingRecord = {
+    ...db.bookings[idx],
+    originalPriceUsd: pricing.originalPriceUsd,
+    priceUsd: pricing.priceUsd,
+    updatedAt,
+  };
+  if (clearCoupon) {
+    delete updated.couponCode;
+    delete updated.couponLabel;
+    delete updated.discountAmountUsd;
+  } else {
+    updated.couponCode = pricing.couponCode;
+    updated.couponLabel = pricing.couponLabel;
+    updated.discountAmountUsd = pricing.discountAmountUsd;
+  }
+  db.bookings[idx] = updated;
+  writeLocalDb(db);
+  return updated;
+}
+
 export async function dbDeleteBooking(bookingId: string, userId: string): Promise<boolean> {
   const existing = await dbGetBookingById(bookingId);
   if (!existing || existing.userId !== userId) return false;

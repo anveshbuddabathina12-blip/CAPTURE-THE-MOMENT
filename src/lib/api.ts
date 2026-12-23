@@ -1,6 +1,7 @@
 import type {
   ArchitectureSummary,
   BookingRecord,
+  CouponInfo,
   LoginHistoryRecord,
   OAuthProvider,
   OAuthProviderAvailability,
@@ -39,6 +40,21 @@ async function requestJson<T>(
 export const api = {
   getPackages: () =>
     requestJson<{ packages: PhotographyPackage[]; merchantUpiId?: string }>('/api/packages'),
+
+  getCoupons: () =>
+    requestJson<{ coupons: CouponInfo[] }>('/api/coupons'),
+
+  validateCoupon: (payload: { code: string; packageId: string; durationHours?: number }) =>
+    requestJson<{
+      coupon: {
+        code: string;
+        label: string;
+        originalPriceUsd: number;
+        discountAmountUsd: number;
+        finalPriceUsd: number;
+        discountInr: number;
+      };
+    }>('/api/coupons/validate', { method: 'POST', body: JSON.stringify(payload) }),
 
   getPhotographers: () =>
     requestJson<{ photographers: PhotographerDirectoryItem[] }>('/api/photographers'),
@@ -147,6 +163,7 @@ export const api = {
       eventTime: string;
       durationHours?: number;
       photographerId?: string;
+      couponCode?: string;
       location: string;
       guestCount: number;
       notes: string;
@@ -155,6 +172,17 @@ export const api = {
     requestJson<{ booking: BookingRecord; lambdaRequestId: string }>(
       '/api/bookings',
       { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  applyBookingCoupon: (token: string, bookingId: string, code: string) =>
+    requestJson<{
+      booking: BookingRecord;
+      removed?: boolean;
+      lambdaRequestId: string;
+    }>(
+      `/api/bookings/${encodeURIComponent(bookingId)}/coupon`,
+      { method: 'POST', body: JSON.stringify({ code }) },
       token
     ),
 

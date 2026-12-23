@@ -1,5 +1,6 @@
 export type AppRoute =
   | 'home'
+  | 'photographers'
   | 'packages'
   | 'book'
   | 'payment'
@@ -99,11 +100,19 @@ export interface PublicUser {
 export interface PhotographerDirectoryItem {
   id: string;
   fullName: string;
+  title?: string;
   studioSpecialty: string;
   studioCity: string;
   studioBio: string;
   experienceYears: number;
   completedShoots: number;
+  avatarUrl?: string;
+  cameraGear?: string;
+  languages?: string;
+  styleTags?: string[];
+  featuredWork?: string;
+  availability?: string;
+  isStudioRoster?: boolean;
 }
 
 export interface PhotographyPackage {
@@ -115,6 +124,17 @@ export interface PhotographyPackage {
   deliverables: string;
   turnaround: string;
   featured: boolean;
+}
+
+export interface CouponInfo {
+  code: string;
+  label: string;
+  description: string;
+  type: 'percent' | 'flat_inr';
+  value: number;
+  minOrderUsd: number;
+  maxDiscountUsd?: number;
+  categories?: string[];
 }
 
 export type PaymentMethod = 'upi' | 'upi_qr' | 'credit_card' | 'debit_card' | 'net_banking';
@@ -142,6 +162,10 @@ export interface BookingRecord {
   serviceCategory: string;
   packageId: string;
   packageName: string;
+  originalPriceUsd?: number;
+  couponCode?: string;
+  couponLabel?: string;
+  discountAmountUsd?: number;
   priceUsd: number;
   eventTitle: string;
   eventDate: string;

@@ -17,6 +17,7 @@ import { HomeView } from './views/HomeView';
 import { PackagesView } from './views/PackagesView';
 import { PaymentView } from './views/PaymentView';
 import { PhotographerDashboardView } from './views/PhotographerDashboardView';
+import { PhotographersView } from './views/PhotographersView';
 import type {
   AppRoute,
   ArchitectureSummary,
@@ -48,6 +49,7 @@ export default function App() {
   const [photographers, setPhotographers] = useState<PhotographerDirectoryItem[]>([]);
   const [merchantUpiId, setMerchantUpiId] = useState<string>('capturingmoments@okaxis');
   const [selectedPackageId, setSelectedPackageId] = useState<string>('wedding-signature');
+  const [selectedPhotographerId, setSelectedPhotographerId] = useState<string>('auto');
 
   // Auth session stored strictly in React memory (never localStorage/sessionStorage)
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -249,6 +251,11 @@ export default function App() {
     navigate('book');
   };
 
+  const handleSelectPhotographerForBooking = (photographerId: string) => {
+    setSelectedPhotographerId(photographerId);
+    navigate('book');
+  };
+
   const handleAuthenticated = async (nextUser: PublicUser, nextToken: string) => {
     const canAccessHistory = Boolean(nextUser.canManageLoginHistory);
     setUser(nextUser);
@@ -346,17 +353,26 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white dark:bg-[#0D0D0F] text-[#0D0D0F] dark:text-[#F4F4F5] transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-transparent text-[#0D0D0F] dark:text-[#F4F4F5] transition-colors duration-200">
       <Header currentRoute={route} user={user} onNavigate={navigate} />
 
       <main className="flex-1">
         {route === 'home' && (
           <HomeView
             packages={packages}
+            photographers={photographers}
             theme={theme}
             onChangeTheme={setTheme}
             onNavigate={navigate}
             onSelectPackageForBooking={handleSelectPackageForBooking}
+            onBookWithPhotographer={handleSelectPhotographerForBooking}
+          />
+        )}
+
+        {route === 'photographers' && (
+          <PhotographersView
+            photographers={photographers}
+            onBookWithPhotographer={handleSelectPhotographerForBooking}
           />
         )}
 
@@ -372,6 +388,7 @@ export default function App() {
             packages={packages}
             photographers={photographers}
             initialPackageId={selectedPackageId}
+            initialPhotographerId={selectedPhotographerId}
             user={user}
             token={token}
             onRequireAuth={(msg) => {
@@ -390,6 +407,10 @@ export default function App() {
             booking={confirmedBooking}
             token={token}
             merchantUpiId={merchantUpiId}
+            onBookingUpdated={(updated) => {
+              setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+              setConfirmedBooking(updated);
+            }}
             onPaid={handleBookingPaid}
             onPayLater={() => {
               setRoute('confirmation');
