@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Building2,
   Calendar,
   Camera,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
@@ -21,7 +23,9 @@ import {
   computeEndTime,
   formatCurrency,
   formatDurationLabel,
+  formatInr,
   formatReadableDate,
+  toInrAmount,
 } from '../lib/api';
 import type { BookingRecord, CouponInfo, PaymentMethod } from '../types';
 
@@ -215,6 +219,7 @@ export function PaymentView({
     e.preventDefault();
     setError('');
 
+    const payableInr = toInrAmount(booking.priceUsd);
     let payload: Parameters<typeof api.payBooking>[2];
 
     if (method === 'upi_qr') {
@@ -264,6 +269,8 @@ export function PaymentView({
       payload = { method: 'net_banking', bankName };
     }
 
+    payload = { ...payload, expectedAmountInr: payableInr };
+
     setSubmitting(true);
     try {
       const res = await api.payBooking(token, booking.id, payload);
@@ -279,7 +286,11 @@ export function PaymentView({
     }
   };
 
-  const formattedTotal = formatCurrency(booking.priceUsd);
+  const payableInr = toInrAmount(booking.priceUsd);
+  const formattedTotal = formatInr(payableInr);
+  const activeMethodMeta = PAYMENT_METHODS.find((m) => m.id === method) ?? PAYMENT_METHODS[0];
+  const wasRejected =
+    booking.paymentStatus === 'Paid' && booking.payment?.verificationStatus === 'Rejected';
 
   return (
     <div className="animate-view-enter max-w-[1160px] mx-auto px-6 py-12 lg:py-16 space-y-8">
@@ -299,8 +310,23 @@ export function PaymentView({
           Complete your payment
         </h1>
         <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-          Your session slot is held as pending. Pay via UPI, Credit Card, Debit Card, or Net Banking to confirm your booking immediately.
+          Your session slot is held as pending. Pay via UPI, Credit Card, Debit Card, or Net Banking so the photographer can verify and confirm your booking.
         </p>
+        {wasRejected && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-lg px-4 py-3"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="font-medium">Previous payment verification was rejected</p>
+              <p>
+                {booking.payment?.verificationNote ||
+                  'Please submit your payment details again ensuring the amount matches your selected package total.'}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
@@ -332,10 +358,15 @@ export function PaymentView({
                       }`}
                       aria-hidden="true"
                     />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
-                        {item.label}
-                      </p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate">
+                          {item.label}
+                        </p>
+                        <span className="font-mono text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums shrink-0">
+                          {formattedTotal}
+                        </span>
+                      </div>
                       <p className="text-xs text-[#71717A] dark:text-[#8B8B96] mt-0.5">
                         {item.subtitle}
                       </p>
@@ -348,6 +379,25 @@ export function PaymentView({
 
           {/* Active payment method panel */}
           <div className="border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl p-6 space-y-5">
+            {/* Exact Amount Match Header (shared across every payment method) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <div className="text-xs leading-snug">
+                  <p className="font-medium text-emerald-900 dark:text-emerald-200">
+                    Selected amount matches {activeMethodMeta.label}
+                  </p>
+                  <p className="text-emerald-800/80 dark:text-emerald-300/80">
+                    Booking total: <span className="font-mono tabular-nums">{formattedTotal}</span> · {activeMethodMeta.label} charge:{' '}
+                    <span className="font-mono tabular-nums">{formattedTotal}</span>
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono text-lg font-semibold text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums shrink-0">
+                {formattedTotal}
+              </span>
+            </div>
+
             {method === 'upi_qr' && (
               <div className="space-y-5">
                 <div className="space-y-1">
@@ -773,24 +823,25 @@ export function PaymentView({
               </div>
             ) : null}
             <div className="flex items-baseline justify-between text-[#52525B] dark:text-[#A1A1AA]">
-              <span>S3 archival gallery</span>
+              <span>Private online gallery</span>
               <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Included</span>
             </div>
             <div className="flex items-baseline justify-between pt-3 border-t border-[#E4DDD1] dark:border-[#27242E]">
-              <span className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">Amount Due</span>
+              <span className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">Selected Amount Due</span>
               <span className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
                 {formattedTotal}
               </span>
             </div>
-            <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] text-right">
-              Calculated server-side at 1 USDT = ₹92.50
-            </p>
+            <div className="flex items-baseline justify-between text-xs text-emerald-700 dark:text-emerald-400">
+              <span>{activeMethodMeta.label} payment amount</span>
+              <span className="font-mono font-medium tabular-nums">{formattedTotal} (Matched)</span>
+            </div>
           </div>
 
           <div className="flex items-start gap-2.5 text-xs text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
             <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
-              Demo checkout mode: no real funds are charged. Full card numbers and CVVs are never sent to or stored on the server.
+              Demo checkout mode: no real funds are charged. Your photographer verifies each submitted payment in the Studio Portal. Full card numbers and CVVs are never sent to or stored on the server.
             </span>
           </div>
         </aside>

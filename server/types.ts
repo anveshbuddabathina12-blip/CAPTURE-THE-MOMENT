@@ -88,6 +88,7 @@ export interface PhotographerDirectoryItem {
 
 export type PaymentMethod = 'upi' | 'upi_qr' | 'credit_card' | 'debit_card' | 'net_banking';
 export type PaymentStatus = 'Unpaid' | 'Paid' | 'Refunded';
+export type PaymentVerificationStatus = 'Pending Verification' | 'Verified' | 'Rejected';
 
 export interface PaymentRecord {
   transactionRef: string;
@@ -96,10 +97,16 @@ export interface PaymentRecord {
   summary: string;
   amountUsd: number;
   amountInr: number;
+  expectedAmountInr?: number;
   currency: 'INR';
   status: 'Paid';
   paidAt: string;
   mode: 'demo-checkout';
+  verificationStatus?: PaymentVerificationStatus;
+  verifiedBy?: string;
+  verifiedById?: string;
+  verifiedAt?: string;
+  verificationNote?: string;
 }
 
 export interface BookingRecord {

@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   CalendarPlus,
   Download,
-  FolderOpen,
   ImagePlus,
   LogOut,
   Search,
@@ -14,7 +13,6 @@ import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import { SmartImage } from '../components/SmartImage';
 import { api, formatBytes, formatCurrency, formatDurationLabel, formatReadableDate } from '../lib/api';
 import type {
-  ArchitectureSummary,
   BookingRecord,
   DashboardTab,
   LoginHistoryRecord,
@@ -29,7 +27,6 @@ interface DashboardViewProps {
   activeTab: DashboardTab;
   bookings: BookingRecord[];
   photos: PhotoItem[];
-  architecture: ArchitectureSummary | null;
   loginHistory: LoginHistoryRecord[];
   historyLoading: boolean;
   loading: boolean;
@@ -55,7 +52,6 @@ const TABS: { id: DashboardTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'bookings', label: 'My Bookings' },
   { id: 'gallery', label: 'Photo Gallery' },
-  { id: 'cloud', label: 'Cloud Storage' },
   { id: 'history', label: 'Login History' },
 ];
 
@@ -65,7 +61,6 @@ export function DashboardView({
   activeTab,
   bookings,
   photos,
-  architecture,
   loginHistory,
   historyLoading,
   loading,
@@ -150,7 +145,6 @@ export function DashboardView({
     subtitle: `${p.eventTitle} · ${p.category} · ${formatReadableDate(p.captureDate)}`,
     src: p.signedUrl,
     metaLine: [formatBytes(p.sizeBytes), p.contentType, p.cameraNote].filter(Boolean).join(' · '),
-    s3Key: `${p.s3Bucket}/${p.s3Key}`,
     downloadUrl: p.downloadUrl,
     expiresAt: p.expiresAt,
     canManage: true,
@@ -165,7 +159,7 @@ export function DashboardView({
         downloadUrl: res.downloadUrl,
         expiresAt: res.expiresAt,
       });
-      setActionMessage('Generated a fresh expiring signed access link.');
+      setActionMessage('Generated a fresh private download link.');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to renew link.');
     }
@@ -177,7 +171,7 @@ export function DashboardView({
       await api.deletePhoto(token, photoId);
       onPhotoDeleted(photoId);
       setLightboxIndex(null);
-      setActionMessage('Photo removed from S3 storage and DynamoDB index.');
+      setActionMessage('Photo removed from your gallery.');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to delete photo.');
     }
@@ -219,7 +213,6 @@ export function DashboardView({
           <h1 className="font-editorial text-4xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tracking-tight">
             {user.fullName}
           </h1>
-          <p className="font-mono text-xs text-[#71717A] dark:text-[#8B8B96]">Prefix: {user.s3Prefix}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -284,7 +277,7 @@ export function DashboardView({
       )}
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-[#71717A] dark:text-[#8B8B96]">Loading your cloud workspace...</div>
+        <div className="py-16 text-center text-sm text-[#71717A] dark:text-[#8B8B96]">Loading your account...</div>
       ) : (
         <>
           {/* OVERVIEW TAB */}
@@ -305,7 +298,7 @@ export function DashboardView({
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">S3 Storage Used</p>
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Storage Used</p>
                   <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {formatBytes(totalBytes)}
                   </p>
@@ -413,7 +406,7 @@ export function DashboardView({
                   ) : (
                     <div className="py-6 space-y-3">
                       <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
-                        Upload photographs to organize them by event, date, and category in your private S3 gallery.
+                        Upload photographs to organize them by event, date, and category in your private gallery.
                       </p>
                       <button
                         type="button"
@@ -436,7 +429,7 @@ export function DashboardView({
                 <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center space-y-3">
                   <p className="font-editorial text-2xl text-[#0D0D0F] dark:text-[#F4F4F5]">No bookings yet</p>
                   <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
-                    Reserve your first photography session to generate a confirmation sheet and S3 folder prefix.
+                    Reserve your first photography session to manage your schedule and private photo gallery.
                   </p>
                   <button
                     type="button"
@@ -463,21 +456,44 @@ export function DashboardView({
                             {booking.status}
                           </span>
                           {' · '}
-                          <span
-                            className={
-                              booking.paymentStatus === 'Paid'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : booking.status === 'Cancelled'
-                                  ? 'text-[#71717A] dark:text-[#8B8B96]'
-                                  : 'text-amber-700 dark:text-amber-400'
+                          {(() => {
+                            const isPaid = booking.paymentStatus === 'Paid' && Boolean(booking.payment);
+                            const vState = isPaid
+                              ? booking.payment?.verificationStatus || 'Pending Verification'
+                              : null;
+                            if (vState === 'Verified') {
+                              return (
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  Paid · Verified ({booking.payment?.methodLabel || 'Online'})
+                                </span>
+                              );
                             }
-                          >
-                            {booking.paymentStatus === 'Paid'
-                              ? `Paid (${booking.payment?.methodLabel || 'Online'})`
-                              : booking.status === 'Cancelled'
-                                ? 'Unpaid'
-                                : 'Payment pending'}
-                          </span>
+                            if (vState === 'Rejected') {
+                              return (
+                                <span className="text-red-700 dark:text-red-400">
+                                  Payment Rejected
+                                </span>
+                              );
+                            }
+                            if (vState === 'Pending Verification') {
+                              return (
+                                <span className="text-amber-700 dark:text-amber-400">
+                                  Paid · Pending Verification ({booking.payment?.methodLabel || 'Online'})
+                                </span>
+                              );
+                            }
+                            return (
+                              <span
+                                className={
+                                  booking.status === 'Cancelled'
+                                    ? 'text-[#71717A] dark:text-[#8B8B96]'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }
+                              >
+                                {booking.status === 'Cancelled' ? 'Unpaid' : 'Payment pending'}
+                              </span>
+                            );
+                          })()}
                         </p>
                         <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
                           {booking.eventTitle}
@@ -490,24 +506,31 @@ export function DashboardView({
                           · {booking.location}
                           {booking.photographerName ? ` · Photographer: ${booking.photographerName}` : ''}
                         </p>
-                        <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] break-all">
-                          s3://{booking.s3Prefix}
-                        </p>
+                        {booking.payment?.verificationStatus === 'Rejected' &&
+                          booking.payment.verificationNote && (
+                            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/70 rounded-md px-3 py-1.5">
+                              Verification note: {booking.payment.verificationNote}
+                            </p>
+                          )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 shrink-0">
                         <span className="font-mono text-base font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums pr-2">
                           {formatCurrency(booking.priceUsd)}
                         </span>
-                        {booking.paymentStatus !== 'Paid' && booking.status !== 'Cancelled' && (
-                          <button
-                            type="button"
-                            onClick={() => onPayBooking(booking)}
-                            className="px-3.5 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors cursor-pointer"
-                          >
-                            Pay Now
-                          </button>
-                        )}
+                        {(booking.paymentStatus !== 'Paid' ||
+                          booking.payment?.verificationStatus === 'Rejected') &&
+                          booking.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => onPayBooking(booking)}
+                              className="px-3.5 py-2 text-xs font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors cursor-pointer"
+                            >
+                              {booking.payment?.verificationStatus === 'Rejected'
+                                ? 'Retry Payment'
+                                : 'Pay Now'}
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => onInspectConfirmation(booking)}
@@ -613,7 +636,7 @@ export function DashboardView({
                   </p>
                   <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
                     {photos.length === 0
-                      ? 'Use the uploader above to store multiple images securely in your private S3 folder.'
+                      ? 'Use the uploader above to store multiple images securely in your private gallery.'
                       : 'Try clearing your search or category filter.'}
                   </p>
                 </div>
@@ -675,77 +698,6 @@ export function DashboardView({
                   ))}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* CLOUD STORAGE INSPECTOR TAB */}
-          {effectiveTab === 'cloud' && (
-            <div className="space-y-8">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-2">
-                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Storage Runtime</p>
-                  <p className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
-                    {architecture?.mode === 'aws-live'
-                      ? 'Live Amazon S3 & DynamoDB'
-                      : 'Local Cloud Adapter'}
-                  </p>
-                  <p className="font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                    Region: {architecture?.region || 'local-emulated'}
-                  </p>
-                </div>
-                <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-2">
-                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">S3 Bucket</p>
-                  <p className="font-mono text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
-                    {architecture?.s3Bucket || 'capturing-moments-media'}
-                  </p>
-                  <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                    Signed URL TTL: {Math.round((architecture?.presignedTtlSeconds || 900) / 60)} minutes
-                  </p>
-                </div>
-                <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-2">
-                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">DynamoDB Tables</p>
-                  <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
-                    {architecture?.tables.users || 'CapturingMoments_Users'}
-                  </p>
-                  <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
-                    {architecture?.tables.bookings || 'CapturingMoments_Bookings'}
-                  </p>
-                  <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
-                    {architecture?.tables.photos || 'CapturingMoments_Photos'}
-                  </p>
-                  <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
-                    {architecture?.tables.loginHistory || 'CapturingMoments_LoginHistory'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-4">
-                <h2 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
-                  Your Amazon S3 Folder Prefixes
-                </h2>
-                {architecture && architecture.prefixes.length > 0 ? (
-                  <div className="divide-y divide-[#E4E4E7] dark:divide-[#27272A]">
-                    {architecture.prefixes.map((entry) => (
-                      <div
-                        key={entry.prefix}
-                        className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 font-mono text-[#0D0D0F] dark:text-[#F4F4F5] break-all">
-                          <FolderOpen className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-                          <span>{entry.prefix}</span>
-                        </div>
-                        <span className="font-mono text-[#52525B] dark:text-[#A1A1AA] tabular-nums shrink-0">
-                          {entry.count} file{entry.count === 1 ? '' : 's'} · {formatBytes(entry.totalBytes)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
-                    Book a session or upload photos to populate your S3 folder prefix tree.
-                  </p>
-                )}
-              </div>
             </div>
           )}
 

@@ -189,15 +189,6 @@ export function BookingView({
     [eventTime, durationHours]
   );
 
-  const s3PreviewPrefix = useMemo(() => {
-    const cat = (selectedPackage?.category || 'events').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const slug = (eventTitle || 'session-name')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'session-name';
-    return `users/${user?.id || 'your-account'}/${cat}/${slug}/`;
-  }, [selectedPackage, eventTitle, user]);
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -249,7 +240,7 @@ export function BookingView({
           Book a photography session
         </h1>
         <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-          Select your package, preferred date, and venue. Confirming reserves a dedicated Amazon S3 folder prefix and records your reservation in DynamoDB.
+          Select your package, preferred date, time slot, and venue. Confirming reserves your session and sets up your private online gallery.
         </p>
       </div>
 
@@ -650,13 +641,6 @@ export function BookingView({
             </div>
           </div>
 
-          <div className="border-t border-[#E4E4E7] dark:border-[#27272A] pt-5 space-y-2">
-            <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Reserved Amazon S3 Prefix</p>
-            <p className="font-mono text-xs text-[#0D0D0F] dark:text-[#F4F4F5] bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-md px-3 py-2 break-all">
-              {s3PreviewPrefix}
-            </p>
-          </div>
-
           {/* Discount Coupon Box */}
           <div className="border-t border-[#E4DDD1] dark:border-[#27242E] pt-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -756,11 +740,11 @@ export function BookingView({
                 {formatCurrency(finalPayableUsd)}
               </span>
             </div>
-            <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] text-right">
-              {isCustomDuration
-                ? `${formatDurationLabel(durationHours)} × ${formatCurrency(hourlyRateUsd)}/hr · 1 USDT = ₹92.50`
-                : 'Converted at 1 USDT = ₹92.50'}
-            </p>
+            {isCustomDuration && (
+              <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] text-right">
+                {`${formatDurationLabel(durationHours)} × ${formatCurrency(hourlyRateUsd)}/hr`}
+              </p>
+            )}
           </div>
 
           <div className="flex items-start gap-2.5 text-xs text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">

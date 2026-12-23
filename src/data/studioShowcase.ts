@@ -1,6 +1,6 @@
 import type { ShowcaseItem } from '../types';
 
-export const HERO_IMAGE_PATH = '/src/assets/images/real_indian_wedding_1798035157295.jpg';
+export const HERO_IMAGE_PATH = '/src/assets/images/cover_wedding_jaipur_1798057969046.jpg';
 
 export const SHOWCASE_GALLERY: ShowcaseItem[] = [
   {
@@ -9,67 +9,83 @@ export const SHOWCASE_GALLERY: ShowcaseItem[] = [
     category: 'Weddings',
     location: 'Jaipur',
     dateLabel: 'September 2026',
-    src: '/src/assets/images/real_indian_wedding_1798035157295.jpg',
+    src: '/src/assets/images/cover_wedding_jaipur_1798057969046.jpg',
     aspectClass: 'aspect-[3/4]',
-    exif: '50mm · f/2.0 · 1/400s · ISO 400',
-    caption: 'Unposed laughter right after the pheras in a sunlit sandstone courtyard scattered with marigold petals.',
+    exif: '85mm · f/1.4 · 1/640s · ISO 200',
+    caption: 'Joyful laughter beneath a marigold and rose floral mandap inside a golden-hour Jaipur sandstone courtyard.',
   },
   {
     id: 'show-2',
-    title: 'Garden Reception Dinner',
+    title: 'Lakeside Reception Dinner',
     category: 'Weddings',
     location: 'Udaipur',
     dateLabel: 'August 2026',
-    src: '/src/assets/images/real_indian_reception_1798035158268.jpg',
+    src: '/src/assets/images/cover_reception_udaipur_1798057969678.jpg',
     aspectClass: 'aspect-[4/3]',
-    exif: '35mm · f/1.8 · 1/125s · ISO 1600',
-    caption: 'Friends and family laughing over dinner beneath warm bulb string lights and a fading dusk sky.',
+    exif: '35mm · f/1.4 · 1/125s · ISO 1250',
+    caption: 'Chandeliers, warm fairy lights, and illuminated palace reflections framing an unforgettable twilight celebration over Lake Pichola.',
   },
   {
     id: 'show-3',
-    title: 'Kanjeevaram Window Portrait',
+    title: 'Chettinad Silk Portrait',
     category: 'Portraits',
     location: 'Chennai',
     dateLabel: 'October 2026',
-    src: '/src/assets/images/real_indian_portrait_1798035160846.jpg',
+    src: '/src/assets/images/cover_portrait_kanjeevaram_1798057970685.jpg',
     aspectClass: 'aspect-[3/4]',
-    exif: '85mm · f/2.0 · 1/250s · ISO 200',
-    caption: 'Handwoven ivory-and-gold silk and fresh jasmine photographed in honest natural daylight.',
+    exif: '85mm · f/1.4 · 1/400s · ISO 160',
+    caption: 'Heirloom ivory-and-gold Kanjeevaram silk and fresh jasmine photographed in warm late-afternoon light beside carved rosewood pillars.',
   },
   {
     id: 'show-4',
-    title: '70th Birthday at Home',
+    title: '70th Birthday Courtyard Dinner',
     category: 'Birthdays',
     location: 'Hyderabad',
     dateLabel: 'November 2026',
-    src: '/src/assets/images/real_indian_birthday_1798035159072.jpg',
+    src: '/src/assets/images/cover_birthday_celebration_1798057972877.jpg',
     aspectClass: 'aspect-[4/3]',
-    exif: '35mm · f/2.0 · 1/80s · ISO 2000',
-    caption: 'Granddaughter sharing homemade ladoo with her grandfather around the family dining table.',
+    exif: '50mm · f/1.2 · 1/125s · ISO 1600',
+    caption: 'Sparklers, lanterns, and heartfelt family laughter as a granddaughter shares ladoo with her grandfather beneath Edison lights.',
   },
   {
     id: 'show-5',
-    title: 'Courtyard Classical Baithak',
+    title: 'Haveli Sangeet & Baithak',
     category: 'Events',
     location: 'Lucknow',
     dateLabel: 'October 2026',
-    src: '/src/assets/images/real_indian_sangeet_1798035161338.jpg',
+    src: '/src/assets/images/cover_sangeet_royal_1798057972665.jpg',
     aspectClass: 'aspect-[16/9]',
-    exif: '28mm · f/2.8 · 1/100s · ISO 2500',
-    caption: 'An intimate evening of sitar and tabla on cotton gaddis inside an older sandstone courtyard.',
+    exif: '24mm · f/1.4 · 1/160s · ISO 2000',
+    caption: 'An enchanting evening of live sitar, tabla, and dancing framed by carved sandstone arches draped in marigold garlands.',
   },
   {
     id: 'show-6',
-    title: 'Veranda Morning Walk',
+    title: 'Estate Garden Walk',
     category: 'Family',
     location: 'Kochi',
     dateLabel: 'July 2026',
-    src: '/src/assets/images/real_indian_family_1798035159942.jpg',
+    src: '/src/assets/images/cover_family_goldenhour_1798057970903.jpg',
     aspectClass: 'aspect-[4/3]',
-    exif: '50mm · f/2.8 · 1/500s · ISO 400',
-    caption: 'Three generations walking and chatting along the red-oxide veranda of an ancestral family home.',
+    exif: '50mm · f/2.0 · 1/500s · ISO 250',
+    caption: 'Three generations walking hand in hand along a palm-lined heritage estate path bathed in warm golden-hour sunlight.',
   },
 ];
+
+const PACKAGE_COVER_BY_CATEGORY: Record<string, string> = {
+  Weddings: '/src/assets/images/cover_wedding_jaipur_1798057969046.jpg',
+  Portraits: '/src/assets/images/cover_portrait_kanjeevaram_1798057970685.jpg',
+  Birthdays: '/src/assets/images/cover_birthday_celebration_1798057972877.jpg',
+  Events: '/src/assets/images/cover_sangeet_royal_1798057972665.jpg',
+  Family: '/src/assets/images/cover_family_goldenhour_1798057970903.jpg',
+};
+
+export function getPackageCoverImage(pkg: { category: string; name?: string }): string {
+  const lowerName = (pkg.name || '').toLowerCase();
+  if (lowerName.includes('reception') || lowerName.includes('elopement') || lowerName.includes('full')) {
+    return '/src/assets/images/cover_reception_udaipur_1798057969678.jpg';
+  }
+  return PACKAGE_COVER_BY_CATEGORY[pkg.category] || HERO_IMAGE_PATH;
+}
 
 export const SERVICE_CATEGORIES = [
   'Weddings',

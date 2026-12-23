@@ -17,7 +17,7 @@ export function Footer({ onNavigate, onOpenPortal, theme, onChangeTheme }: Foote
             Capturing Moments
           </p>
           <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] max-w-xs leading-relaxed">
-            Editorial photography bookings, structured Amazon S3 archiving, and expiring signed galleries built for lifelong access.
+            Editorial photography bookings, organized collections, and private galleries built for lifelong access.
           </p>
           <div className="pt-1">
             <ThemeToggle theme={theme} onChange={onChangeTheme} compact />
@@ -63,15 +63,6 @@ export function Footer({ onNavigate, onOpenPortal, theme, onChangeTheme }: Foote
                 Book a Session
               </button>
             </li>
-            <li>
-              <button
-                type="button"
-                onClick={() => onNavigate('architecture')}
-                className="hover:text-[#0D0D0F] dark:hover:text-white transition-colors cursor-pointer"
-              >
-                Cloud Architecture
-              </button>
-            </li>
           </ul>
         </div>
 
@@ -106,7 +97,7 @@ export function Footer({ onNavigate, onOpenPortal, theme, onChangeTheme }: Foote
       <div className="border-t border-[#E4E4E7] dark:border-[#27272A]">
         <div className="max-w-[1280px] mx-auto px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[#71717A] dark:text-[#8B8B96]">
           <span>© 2026 Capturing Moments Studio</span>
-          <span>Amazon S3 · DynamoDB · AWS Lambda Architecture</span>
+          <span>Weddings · Portraits · Events · Family</span>
         </div>
       </div>
     </footer>

@@ -1,6 +1,6 @@
 {
   "name": "Capturing Moments",
-  "description": "Photography booking platform, cloud photo storage, and private gallery powered by Amazon S3, DynamoDB, and AWS Lambda architecture.",
+  "description": "Photography booking platform, online photo delivery, and private client galleries for Capturing Moments.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

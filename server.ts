@@ -42,6 +42,7 @@ import {
   handleStudioLoginHistory,
   handleStudioOverview,
   handleStudioUpdateBookingStatus,
+  handleStudioVerifyPayment,
   handleUpdateBookingStatus,
   handleUpdatePhotographerProfile,
   handleUploadPhotos,
@@ -518,6 +519,10 @@ app.post('/api/bookings/:id/pay', requireAuth, async (req: AuthenticatedRequest,
       cardBrand: req.body?.cardBrand,
       cardHolder: req.body?.cardHolder,
       bankName: req.body?.bankName,
+      expectedAmountInr:
+        typeof req.body?.expectedAmountInr === 'number' && Number.isFinite(req.body.expectedAmountInr)
+          ? Math.round(req.body.expectedAmountInr)
+          : undefined,
     });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
@@ -661,6 +666,18 @@ app.patch('/api/studio/bookings/:id', requirePhotographer, async (req: Authentic
       String(req.params.id),
       req.body?.status
     );
+    res.status(result.statusCode).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/studio/bookings/:id/payment-verify', requirePhotographer, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await handleStudioVerifyPayment(req.user!, String(req.params.id), {
+      decision: typeof req.body?.decision === 'string' ? req.body.decision : undefined,
+      note: typeof req.body?.note === 'string' ? req.body.note : undefined,
+    });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);

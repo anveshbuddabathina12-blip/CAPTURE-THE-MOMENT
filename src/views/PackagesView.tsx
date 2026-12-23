@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
+import { SmartImage } from '../components/SmartImage';
+import { getPackageCoverImage } from '../data/studioShowcase';
 import { formatCurrency } from '../lib/api';
 import type { PhotographyPackage } from '../types';
 
@@ -26,10 +28,7 @@ export function PackagesView({ packages, onSelectPackage }: PackagesViewProps) {
           Photography packages designed for every milestone.
         </h1>
         <p className="text-base text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-          Every collection includes professional color grading, structured Amazon S3 cloud archiving, and expiring signed links so your high-resolution files remain private and ready to download.
-        </p>
-        <p className="font-mono text-xs text-[#71717A] dark:text-[#8B8B96]">
-          All pricing converted to INR (1 USDT = ₹92.50 reference rate)
+          Every collection includes professional color grading, organized online albums, and a private gallery so your high-resolution files remain safe and ready to download.
         </p>
       </div>
 
@@ -52,53 +51,71 @@ export function PackagesView({ packages, onSelectPackage }: PackagesViewProps) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filtered.map((pkg) => (
-          <article
-            key={pkg.id}
-            className="bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-7 flex flex-col justify-between gap-8"
-          >
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-3 text-xs text-[#71717A] dark:text-[#8B8B96]">
-                <span>{pkg.category} · {pkg.duration}</span>
-                <span>{pkg.turnaround} turnaround</span>
+        {filtered.map((pkg) => {
+          const coverSrc = getPackageCoverImage(pkg);
+          const isPortraitCover =
+            coverSrc.includes('cover_portrait_') || coverSrc.includes('cover_wedding_');
+          return (
+            <article
+              key={pkg.id}
+              className="group bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl overflow-hidden flex flex-col justify-between"
+            >
+              <div>
+                <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21]">
+                  <SmartImage
+                    src={coverSrc}
+                    alt={`${pkg.name} photography coverage preview`}
+                    className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${
+                      isPortraitCover ? 'object-[50%_20%]' : 'object-center'
+                    }`}
+                  />
+                </div>
+                <div className="p-7 pb-0 space-y-4">
+                  <div className="flex items-center justify-between gap-3 text-xs text-[#71717A] dark:text-[#8B8B96]">
+                    <span>{pkg.category} · {pkg.duration}</span>
+                    <span>{pkg.turnaround} turnaround</span>
+                  </div>
+
+                  <h2 className="font-editorial text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] leading-snug">
+                    {pkg.name}
+                  </h2>
+
+                  <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
+                    {formatCurrency(pkg.priceUsd)}
+                  </p>
+
+                  <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">{pkg.deliverables}</p>
+
+                  <ul className="pt-3 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
+                      Private online event gallery
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
+                      Multi-photo client gallery uploads
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
+                      High-resolution print &amp; web downloads
+                    </li>
+                  </ul>
+                </div>
               </div>
 
-              <h2 className="font-editorial text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] leading-snug">
-                {pkg.name}
-              </h2>
-
-              <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
-                {formatCurrency(pkg.priceUsd)}
-              </p>
-
-              <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">{pkg.deliverables}</p>
-
-              <ul className="pt-3 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                <li className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-                  Dedicated Amazon S3 event prefix
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-                  Multi-photo client gallery uploads
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-                  High-resolution print &amp; web downloads
-                </li>
-              </ul>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onSelectPackage(pkg.id)}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors cursor-pointer"
-            >
-              Book This Package
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </article>
-        ))}
+              <div className="p-7 pt-6">
+                <button
+                  type="button"
+                  onClick={() => onSelectPackage(pkg.id)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Book This Package
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </div>
   );

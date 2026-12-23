@@ -1016,6 +1016,46 @@ export async function dbStudioUpdateBookingStatus(
   return db.bookings[idx];
 }
 
+export async function dbStudioVerifyBookingPayment(
+  bookingId: string,
+  payment: NonNullable<BookingRecord['payment']>,
+  nextBookingStatus?: BookingRecord['status']
+): Promise<BookingRecord | null> {
+  const existing = await dbGetBookingById(bookingId);
+  if (!existing) return null;
+
+  const updatedAt = new Date().toISOString();
+  const status = nextBookingStatus ?? existing.status;
+  if (dynamoDocClient && isLiveDynamoConfigured) {
+    await dynamoDocClient.send(
+      new UpdateCommand({
+        TableName: awsConfig.bookingsTable,
+        Key: { id: bookingId },
+        UpdateExpression: 'SET payment = :pay, #st = :status, updatedAt = :updatedAt',
+        ExpressionAttributeNames: { '#st': 'status' },
+        ExpressionAttributeValues: {
+          ':pay': payment,
+          ':status': status,
+          ':updatedAt': updatedAt,
+        },
+      })
+    );
+    return { ...existing, payment, status, updatedAt };
+  }
+
+  const db = readLocalDb();
+  const idx = db.bookings.findIndex((b) => b.id === bookingId);
+  if (idx === -1) return null;
+  db.bookings[idx] = {
+    ...db.bookings[idx],
+    payment,
+    status,
+    updatedAt,
+  };
+  writeLocalDb(db);
+  return db.bookings[idx];
+}
+
 export async function dbListAllPhotos(): Promise<PhotoRecord[]> {
   if (dynamoDocClient && isLiveDynamoConfigured) {
     const res = await dynamoDocClient.send(

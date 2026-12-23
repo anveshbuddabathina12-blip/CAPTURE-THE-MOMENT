@@ -8,7 +8,6 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import type { ThemeMode } from './components/ThemeToggle';
 import { api } from './lib/api';
-import { ArchitectureView } from './views/ArchitectureView';
 import { AuthView } from './views/AuthView';
 import { BookingView } from './views/BookingView';
 import { ConfirmationView } from './views/ConfirmationView';
@@ -20,7 +19,6 @@ import { PhotographerDashboardView } from './views/PhotographerDashboardView';
 import { PhotographersView } from './views/PhotographersView';
 import type {
   AppRoute,
-  ArchitectureSummary,
   BookingRecord,
   DashboardTab,
   LoginHistoryRecord,
@@ -60,7 +58,6 @@ export default function App() {
 
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
-  const [architecture, setArchitecture] = useState<ArchitectureSummary | null>(null);
   const [studio, setStudio] = useState<StudioOverview | null>(null);
   const [loginHistory, setLoginHistory] = useState<LoginHistoryRecord[]>([]);
   const [studioLoginHistory, setStudioLoginHistory] = useState<LoginHistoryRecord[]>([]);
@@ -128,17 +125,15 @@ export default function App() {
   const loadClientWorkspace = useCallback(async (activeToken: string, canAccessHistory = false) => {
     setWorkspaceLoading(true);
     try {
-      const [bkgRes, phoRes, archRes, histRes] = await Promise.all([
+      const [bkgRes, phoRes, histRes] = await Promise.all([
         api.listBookings(activeToken),
         api.listPhotos(activeToken),
-        api.getArchitecture(activeToken),
         canAccessHistory
           ? api.getLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
           : Promise.resolve({ history: [] }),
       ]);
       setBookings(bkgRes.bookings);
       setPhotos(phoRes.photos);
-      setArchitecture(archRes);
       setLoginHistory(histRes.history);
     } catch {
       // Errors surfaced inline within dashboard actions
@@ -150,15 +145,13 @@ export default function App() {
   const loadStudioWorkspace = useCallback(async (activeToken: string, canAccessHistory = false) => {
     setWorkspaceLoading(true);
     try {
-      const [studioRes, archRes, histRes] = await Promise.all([
+      const [studioRes, histRes] = await Promise.all([
         api.getStudioOverview(activeToken),
-        api.getArchitecture(activeToken),
         canAccessHistory
           ? api.getStudioLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
           : Promise.resolve({ history: [] }),
       ]);
       setStudio(studioRes);
-      setArchitecture(archRes);
       setStudioLoginHistory(histRes.history);
     } catch {
       // Errors surfaced inline within studio actions
@@ -289,7 +282,6 @@ export default function App() {
     setStudio(null);
     setLoginHistory([]);
     setStudioLoginHistory([]);
-    setArchitecture(null);
     setConfirmedBooking(null);
     setRoute('home');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -299,9 +291,6 @@ export default function App() {
     setBookings((prev) => [booking, ...prev]);
     setConfirmedBooking(booking);
     setRoute('payment');
-    if (token) {
-      api.getArchitecture(token).then(setArchitecture).catch(() => {});
-    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -320,9 +309,6 @@ export default function App() {
 
   const handlePhotosAdded = (newPhotos: PhotoItem[]) => {
     setPhotos((prev) => [...newPhotos, ...prev]);
-    if (token) {
-      api.getArchitecture(token).then(setArchitecture).catch(() => {});
-    }
   };
 
   const handlePhotoUpdated = (
@@ -336,9 +322,6 @@ export default function App() {
 
   const handlePhotoDeleted = (photoId: string) => {
     setPhotos((prev) => prev.filter((p) => p.id !== photoId));
-    if (token) {
-      api.getArchitecture(token).then(setArchitecture).catch(() => {});
-    }
   };
 
   const handleBookingUpdated = (updated: BookingRecord) => {
@@ -347,9 +330,6 @@ export default function App() {
 
   const handleBookingDeleted = (bookingId: string) => {
     setBookings((prev) => prev.filter((b) => b.id !== bookingId));
-    if (token) {
-      api.getArchitecture(token).then(setArchitecture).catch(() => {});
-    }
   };
 
   return (
@@ -447,7 +427,6 @@ export default function App() {
             activeTab={dashboardTab}
             bookings={bookings}
             photos={photos}
-            architecture={architecture}
             loginHistory={loginHistory}
             historyLoading={historyLoading}
             loading={workspaceLoading}
@@ -486,14 +465,6 @@ export default function App() {
               loadPhotographers();
             }}
             onSignOut={handleSignOut}
-          />
-        )}
-
-        {route === 'architecture' && (
-          <ArchitectureView
-            user={user}
-            architecture={architecture}
-            onNavigate={navigate}
           />
         )}
       </main>

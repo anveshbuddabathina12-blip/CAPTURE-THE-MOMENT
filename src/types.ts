@@ -7,8 +7,7 @@ export type AppRoute =
   | 'confirmation'
   | 'auth'
   | 'dashboard'
-  | 'studio'
-  | 'architecture';
+  | 'studio';
 
 export type PortalType = 'client' | 'photographer';
 
@@ -18,9 +17,9 @@ export type AuthProvider = 'password' | OAuthProvider;
 
 export type OAuthProviderAvailability = Record<OAuthProvider, boolean>;
 
-export type DashboardTab = 'overview' | 'bookings' | 'gallery' | 'cloud' | 'history';
+export type DashboardTab = 'overview' | 'bookings' | 'gallery' | 'history';
 
-export type StudioTab = 'overview' | 'bookings' | 'deliver' | 'clients' | 'history';
+export type StudioTab = 'overview' | 'bookings' | 'payments' | 'deliver' | 'clients' | 'history';
 
 export type LoginEventType =
   | 'login'
@@ -71,6 +70,8 @@ export interface StudioOverview {
     totalBytes: number;
     totalRevenueUsd: number;
     collectedRevenueUsd?: number;
+    verifiedRevenueUsd?: number;
+    pendingVerificationCount?: number;
     loginEventCount?: number;
   };
   clients: StudioClientSummary[];
@@ -139,6 +140,7 @@ export interface CouponInfo {
 
 export type PaymentMethod = 'upi' | 'upi_qr' | 'credit_card' | 'debit_card' | 'net_banking';
 export type PaymentStatus = 'Unpaid' | 'Paid' | 'Refunded';
+export type PaymentVerificationStatus = 'Pending Verification' | 'Verified' | 'Rejected';
 
 export interface PaymentRecord {
   transactionRef: string;
@@ -147,10 +149,16 @@ export interface PaymentRecord {
   summary: string;
   amountUsd: number;
   amountInr: number;
+  expectedAmountInr?: number;
   currency: 'INR';
   status: 'Paid';
   paidAt: string;
   mode: 'demo-checkout';
+  verificationStatus?: PaymentVerificationStatus;
+  verifiedBy?: string;
+  verifiedById?: string;
+  verifiedAt?: string;
+  verificationNote?: string;
 }
 
 export interface BookingRecord {
@@ -203,30 +211,6 @@ export interface PhotoItem {
   signedUrl: string;
   downloadUrl: string;
   expiresAt: string;
-}
-
-export interface ArchitectureSummary {
-  mode: 'aws-live' | 'local-adapter';
-  region: string;
-  s3Bucket: string;
-  presignedTtlSeconds: number;
-  userPrefix: string;
-  tables: {
-    users: string;
-    bookings: string;
-    photos: string;
-    loginHistory?: string;
-  };
-  counts: {
-    bookingCount: number;
-    photoCount: number;
-    totalBytes: number;
-    categories: string[];
-    events: string[];
-  };
-  prefixes: { prefix: string; count: number; totalBytes: number }[];
-  lambdaFunctions: { name: string; route: string; services: string }[];
-  lambdaRequestId: string;
 }
 
 export interface ShowcaseItem {

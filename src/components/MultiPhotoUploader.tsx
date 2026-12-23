@@ -87,7 +87,7 @@ export function MultiPhotoUploader({
         text:
           res.rejected?.length > 0
             ? `Uploaded ${res.photos.length} photo(s). ${res.rejected.length} skipped due to invalid image contents.`
-            : `Uploaded ${res.photos.length} photo(s) to Amazon S3 and indexed in DynamoDB.`,
+            : `Uploaded ${res.photos.length} photo(s) to your private gallery.`,
       });
     } catch (err) {
       setFeedback({
@@ -108,7 +108,7 @@ export function MultiPhotoUploader({
         <div>
           <h3 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">Upload Multiple Photos</h3>
           <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-0.5">
-            Images are organized into structured Amazon S3 folders by category, event, and date.
+            Images are neatly organized by category, event, and date in your private gallery.
           </p>
         </div>
         <span className="font-mono text-xs text-[#71717A] dark:text-[#8B8B96] tabular-nums">
@@ -277,7 +277,7 @@ export function MultiPhotoUploader({
           className="px-5 py-2.5 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
         >
           {uploading
-            ? 'Uploading to S3...'
+            ? 'Uploading...'
             : files.length > 0
               ? `Upload ${files.length} Photo${files.length === 1 ? '' : 's'}`
               : 'Upload Photos'}

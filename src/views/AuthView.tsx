@@ -280,10 +280,10 @@ export function AuthView({
           >
             <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21]">
               <SmartImage
-                src="/src/assets/images/real_indian_reception_1798035158268.jpg"
-                alt="Candid evening photograph of friends and family laughing at an outdoor Indian wedding reception dinner under string lights"
+                src="/src/assets/images/cover_reception_udaipur_1798057969678.jpg"
+                alt="Twilight lakeside Indian wedding reception beneath chandeliers and warm fairy lights overlooking Lake Pichola in Udaipur"
                 loading="eager"
-                className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
             </div>
             <div className="p-8 flex-1 flex flex-col justify-between gap-6">
@@ -296,7 +296,7 @@ export function AuthView({
                   Clients &amp; Families
                 </h2>
                 <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-                  Book photography sessions, track confirmation status, upload your own event memories, and download full-resolution galleries with expiring signed links.
+                  Book photography sessions, track confirmation status, upload your own event memories, and download full-resolution galleries anytime.
                 </p>
               </div>
               <span className="inline-flex items-center justify-center w-full py-2.5 px-4 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md group-hover:bg-[#1D4ED8] dark:group-hover:bg-[#3B82F6] dark:group-hover:text-white transition-colors">
@@ -313,10 +313,10 @@ export function AuthView({
           >
             <div className="aspect-[16/10] w-full overflow-hidden bg-[#18181B]">
               <SmartImage
-                src="/src/assets/images/real_indian_portrait_1798035160846.jpg"
-                alt="Natural-light portrait of a South Indian woman in an ivory and gold Kanjeevaram silk saree by a weathered wooden window"
+                src="/src/assets/images/cover_portrait_kanjeevaram_1798057970685.jpg"
+                alt="Editorial portrait of a South Indian woman in an heirloom ivory and gold Kanjeevaram silk saree beside carved rosewood pillars"
                 loading="eager"
-                className="w-full h-full object-cover object-top opacity-90 transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                className="w-full h-full object-cover object-[50%_18%] opacity-95 transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
             </div>
             <div className="p-8 flex-1 flex flex-col justify-between gap-6">
@@ -329,7 +329,7 @@ export function AuthView({
                   Photographers &amp; Team
                 </h2>
                 <p className="text-sm text-white/75 leading-relaxed">
-                  Review all client bookings, confirm or complete upcoming shoots, manage the client roster, and deliver edited high-resolution frames directly to client S3 folders.
+                  Review all client bookings, confirm or complete upcoming shoots, manage the client roster, and deliver edited high-resolution frames directly to client galleries.
                 </p>
               </div>
               <span className="inline-flex items-center justify-center w-full py-2.5 px-4 text-sm font-medium text-[#0D0D0F] bg-white rounded-md group-hover:bg-[#1D4ED8] group-hover:text-white transition-colors">
@@ -390,16 +390,16 @@ export function AuthView({
           <SmartImage
             src={
               isPhotographer
-                ? '/src/assets/images/real_indian_sangeet_1798035161338.jpg'
-                : '/src/assets/images/real_indian_portrait_1798035160846.jpg'
+                ? '/src/assets/images/cover_sangeet_royal_1798057972665.jpg'
+                : '/src/assets/images/cover_wedding_jaipur_1798057969046.jpg'
             }
             alt={
               isPhotographer
-                ? 'Candid evening Indian classical music baithak with sitar and tabla inside an older sandstone courtyard'
-                : 'Natural-light portrait of a South Indian woman in an ivory and gold Kanjeevaram silk saree by a weathered wooden window'
+                ? 'Illuminated Rajasthani sandstone haveli sangeet night with live sitar, tabla, marigold garlands, and joyful guests'
+                : 'Editorial wedding photograph of a radiant Indian bride and groom laughing beneath a marigold floral mandap in Jaipur'
             }
             loading="eager"
-            className="w-full h-full object-cover object-center"
+            className={`w-full h-full object-cover ${isPhotographer ? 'object-center' : 'object-[50%_20%]'}`}
           />
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-8 text-white space-y-2">
             <p className="text-xs text-white/70">
@@ -407,8 +407,8 @@ export function AuthView({
             </p>
             <p className="font-editorial text-2xl leading-snug">
               {isPhotographer
-                ? 'Manage schedules, review bookings, and deliver final galleries straight to S3.'
-                : 'Private collections, securely indexed in Amazon DynamoDB and S3.'}
+                ? 'Manage schedules, review bookings, and deliver final galleries directly to clients.'
+                : 'Private collections, neatly organized and ready whenever you want to revisit them.'}
             </p>
           </div>
         </div>

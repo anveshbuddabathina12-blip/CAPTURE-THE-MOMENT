@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
-import { HERO_IMAGE_PATH, SHOWCASE_GALLERY } from '../data/studioShowcase';
+import { getPackageCoverImage, HERO_IMAGE_PATH, SHOWCASE_GALLERY } from '../data/studioShowcase';
 import { formatCurrency } from '../lib/api';
 import { SmartImage } from '../components/SmartImage';
 import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
@@ -59,7 +59,7 @@ export function HomeView({
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <p className="text-xs font-medium tracking-[0.14em] text-[#52525B] dark:text-[#A1A1AA]">
-                  Weddings · Portraits · Events · Private Cloud Archive
+                  Weddings · Portraits · Events · Private Galleries
                 </p>
                 <ThemeToggle theme={theme} onChange={onChangeTheme} compact />
               </div>
@@ -70,7 +70,7 @@ export function HomeView({
                 Photographs made to stay as vivid as the day.
               </h1>
               <p className="text-base text-[#52525B] dark:text-[#A1A1AA] leading-relaxed max-w-lg">
-                Reserve editorial coverage for weddings, milestones, and portraits, then organize and download every high-resolution frame from your private Amazon S3 gallery with expiring signed links.
+                Reserve editorial coverage for weddings, milestones, and portraits, then organize and download every high-resolution frame from your private online gallery.
               </p>
             </div>
 
@@ -105,12 +105,12 @@ export function HomeView({
             >
               <SmartImage
                 src={HERO_IMAGE_PATH}
-                alt="Candid photograph of an Indian bride in a red Banarasi silk saree and groom in an ivory sherwani laughing after their wedding pheras in a Jaipur courtyard"
+                alt="Editorial photograph of a radiant Indian bride in a crimson Banarasi silk saree and groom in an ivory sherwani laughing beneath a marigold and rose floral mandap in a golden-hour Jaipur palace courtyard"
                 loading="eager"
-                className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.02]"
+                className="w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ease-out group-hover:scale-[1.02]"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-6 text-white">
-                <p className="text-xs text-white/80">Heritage Courtyard Vows · Jaipur</p>
+                <p className="text-xs text-white/85">Heritage Courtyard Vows · Jaipur</p>
               </div>
             </button>
           </div>
@@ -127,12 +127,12 @@ export function HomeView({
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-1">Portrait &amp; event preview delivery</p>
           </div>
           <div>
-            <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">15 Min</p>
-            <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-1">Expiring signed download link TTL</p>
+            <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">HD Files</p>
+            <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-1">Print-ready &amp; web downloads included</p>
           </div>
           <div>
-            <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">AES-256</p>
-            <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-1">Structured Amazon S3 folder storage</p>
+            <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">Private</p>
+            <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] mt-1">Organized by event, date, and category</p>
           </div>
         </div>
       </section>
@@ -141,7 +141,7 @@ export function HomeView({
       <div className="border-y border-[#E4DDD1] dark:border-[#27242E] bg-[#F2ECE2]/65 dark:bg-[#141219]/65 backdrop-blur-xs transition-colors">
         <div className="max-w-[1280px] mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
           <span>Weddings · Portraits · Birthdays · Cultural Events · Family Milestones</span>
-          <span className="font-mono">Amazon S3 · DynamoDB · AWS Lambda</span>
+          <span className="font-mono">Same-Week Previews · Print-Ready Files</span>
         </div>
       </div>
 
@@ -197,7 +197,9 @@ export function HomeView({
                 <SmartImage
                   src={item.src}
                   alt={item.title}
-                  className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${
+                    item.aspectClass === 'aspect-[3/4]' ? 'object-[50%_18%]' : 'object-center'
+                  }`}
                 />
               </div>
               <div className="pt-3.5 flex items-baseline justify-between gap-4">
@@ -226,7 +228,7 @@ export function HomeView({
             <div className="space-y-2 max-w-xl">
               <p className="text-xs font-medium text-[#71717A] dark:text-[#8B8B96]">Photography Packages</p>
               <h2 className="font-editorial text-4xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tracking-tight">
-                Transparent session tiers with cloud delivery included
+                Transparent session tiers with online delivery included
               </h2>
             </div>
             <button
@@ -240,35 +242,53 @@ export function HomeView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {featuredPackages.map((pkg) => (
-              <article
-                key={pkg.id}
-                className="bg-white dark:bg-[#18181C] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-7 flex flex-col justify-between gap-8"
-              >
-                <div className="space-y-4">
-                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
-                    {pkg.category} · {pkg.duration} · {pkg.turnaround} delivery
-                  </p>
-                  <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
-                    {pkg.name}
-                  </h3>
-                  <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
-                    {formatCurrency(pkg.priceUsd)}
-                  </p>
-                  <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-                    {pkg.deliverables}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectPackageForBooking(pkg.id)}
-                  className="w-full py-2.5 px-4 text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md hover:bg-[#0D0D0F] hover:text-white hover:border-[#0D0D0F] dark:hover:bg-white dark:hover:text-[#0D0D0F] dark:hover:border-white transition-colors cursor-pointer"
+            {featuredPackages.map((pkg) => {
+              const coverSrc = getPackageCoverImage(pkg);
+              const isPortraitCover =
+                coverSrc.includes('cover_portrait_') || coverSrc.includes('cover_wedding_');
+              return (
+                <article
+                  key={pkg.id}
+                  className="group bg-white dark:bg-[#18181C] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl overflow-hidden flex flex-col justify-between"
                 >
-                  Select Package
-                </button>
-              </article>
-            ))}
+                  <div>
+                    <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21]">
+                      <SmartImage
+                        src={coverSrc}
+                        alt={`${pkg.name} photography coverage preview`}
+                        className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${
+                          isPortraitCover ? 'object-[50%_20%]' : 'object-center'
+                        }`}
+                      />
+                    </div>
+                    <div className="p-7 pb-0 space-y-4">
+                      <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
+                        {pkg.category} · {pkg.duration} · {pkg.turnaround} delivery
+                      </p>
+                      <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                        {pkg.name}
+                      </h3>
+                      <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums">
+                        {formatCurrency(pkg.priceUsd)}
+                      </p>
+                      <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
+                        {pkg.deliverables}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-7 pt-6">
+                    <button
+                      type="button"
+                      onClick={() => onSelectPackageForBooking(pkg.id)}
+                      className="w-full py-2.5 px-4 text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md hover:bg-[#0D0D0F] hover:text-white hover:border-[#0D0D0F] dark:hover:bg-white dark:hover:text-[#0D0D0F] dark:hover:border-white transition-colors cursor-pointer"
+                    >
+                      Select Package
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -360,7 +380,7 @@ export function HomeView({
         </section>
       )}
 
-      {/* Client Endorsement & Cloud Workflow CTA */}
+      {/* Client Endorsement & Gallery CTA */}
       <section className="max-w-[1280px] mx-auto px-6 pt-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
           <div className="lg:col-span-7 space-y-5">
@@ -377,7 +397,7 @@ export function HomeView({
               Your memories, organized by event and date
             </h3>
             <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
-              Every registered client receives an isolated Amazon S3 prefix, DynamoDB metadata index, and multi-photo upload dashboard accessible anytime.
+              Every registered client receives a private online gallery with easy album organization and multi-photo uploads accessible anytime.
             </p>
             <div className="pt-2 flex flex-wrap gap-3">
               <button
@@ -389,10 +409,10 @@ export function HomeView({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('architecture')}
+                onClick={() => onNavigate('photographers')}
                 className="px-5 py-2.5 text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md hover:bg-[#F7F7F8] dark:hover:bg-[#1C1C21] transition-colors whitespace-nowrap cursor-pointer"
               >
-                Inspect AWS Design
+                Meet Photographers
               </button>
             </div>
           </div>

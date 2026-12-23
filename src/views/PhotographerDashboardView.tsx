@@ -1,21 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   Camera,
-  FolderOpen,
+  CheckCircle2,
+  CreditCard,
   LogOut,
   Search,
+  ShieldCheck,
   UploadCloud,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { LoginHistoryPanel } from '../components/LoginHistoryPanel';
 import { SERVICE_CATEGORIES } from '../data/studioShowcase';
-import { api, formatBytes, formatCurrency, formatDurationLabel, formatReadableDate } from '../lib/api';
+import {
+  api,
+  formatBytes,
+  formatCurrency,
+  formatDurationLabel,
+  formatInr,
+  formatReadableDate,
+  toInrAmount,
+} from '../lib/api';
 import { SmartImage } from '../components/SmartImage';
 import { LightboxModal, type LightboxSlide } from '../components/LightboxModal';
 import type {
   BookingRecord,
   LoginHistoryRecord,
+  PaymentVerificationStatus,
   PortalType,
   PublicUser,
   StudioOverview,
@@ -43,10 +55,26 @@ interface PhotographerDashboardViewProps {
 const STUDIO_TABS: { id: StudioTab; label: string }[] = [
   { id: 'overview', label: 'Studio Overview' },
   { id: 'bookings', label: 'Client Bookings' },
+  { id: 'payments', label: 'Payments' },
   { id: 'deliver', label: 'Deliver Photos' },
   { id: 'clients', label: 'Clients' },
   { id: 'history', label: 'Login History' },
 ];
+
+type PaymentFilter = 'All' | PaymentVerificationStatus | 'Unpaid';
+
+const PAYMENT_FILTERS: PaymentFilter[] = [
+  'All',
+  'Pending Verification',
+  'Verified',
+  'Rejected',
+  'Unpaid',
+];
+
+function getBookingVerificationStatus(booking: BookingRecord): PaymentVerificationStatus | 'Unpaid' {
+  if (booking.paymentStatus !== 'Paid' || !booking.payment) return 'Unpaid';
+  return booking.payment.verificationStatus || 'Pending Verification';
+}
 
 const STATUS_OPTIONS: BookingRecord['status'][] = [
   'Confirmed',
@@ -83,6 +111,9 @@ export function PhotographerDashboardView({
     }
   }, [canManageHistory, activeTab]);
   const [bookingFilter, setBookingFilter] = useState<string>('All');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('All');
+  const [verifyNotes, setVerifyNotes] = useState<Record<string, string>>({});
+  const [verifyingBookingId, setVerifyingBookingId] = useState<string | null>(null);
   const [onlyMine, setOnlyMine] = useState(false);
   const [bookingSearch, setBookingSearch] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
@@ -180,7 +211,6 @@ export function PhotographerDashboardView({
       p.contentType,
       p.deliveredBy ? `Delivered by ${p.deliveredBy}` : 'Client upload',
     ].join(' · '),
-    s3Key: `${p.s3Bucket}/${p.s3Key}`,
     downloadUrl: p.downloadUrl,
     expiresAt: p.expiresAt,
   }));
@@ -196,6 +226,59 @@ export function PhotographerDashboardView({
       setStatusError(err instanceof Error ? err.message : 'Unable to update booking status.');
     }
   };
+
+  const handleVerifyPayment = async (bookingId: string, decision: 'verify' | 'reject') => {
+    setStatusMessage('');
+    setStatusError('');
+    setVerifyingBookingId(bookingId);
+    try {
+      const note = (verifyNotes[bookingId] || '').trim();
+      await api.studioVerifyPayment(token, bookingId, { decision, note });
+      setVerifyNotes((prev) => {
+        const next = { ...prev };
+        delete next[bookingId];
+        return next;
+      });
+      await onRefresh();
+      setStatusMessage(
+        decision === 'verify'
+          ? 'Payment verified. Selected amount matched and booking confirmed.'
+          : 'Payment rejected. The client can now resubmit payment details.'
+      );
+    } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : 'Unable to update payment verification status.'
+      );
+    } finally {
+      setVerifyingBookingId(null);
+    }
+  };
+
+  const paymentSummary = useMemo(() => {
+    let submitted = 0;
+    let pending = 0;
+    let verified = 0;
+    let verifiedRevenueInr = 0;
+    for (const b of bookings) {
+      const state = getBookingVerificationStatus(b);
+      if (state !== 'Unpaid') submitted += 1;
+      if (state === 'Pending Verification') pending += 1;
+      if (state === 'Verified' && b.payment) {
+        verified += 1;
+        verifiedRevenueInr += b.payment.amountInr;
+      }
+    }
+    return { submitted, pending, verified, verifiedRevenueInr };
+  }, [bookings]);
+
+  const filteredPaymentBookings = useMemo(() => {
+    return bookings.filter((b) => {
+      if (onlyMine && b.photographerId !== user.id) return false;
+      const state = getBookingVerificationStatus(b);
+      if (paymentFilter !== 'All' && state !== paymentFilter) return false;
+      return true;
+    });
+  }, [bookings, onlyMine, paymentFilter, user.id]);
 
   const appendFiles = (incoming: FileList | File[]) => {
     setStatusError('');
@@ -242,7 +325,7 @@ export function PhotographerDashboardView({
       setCameraNote('');
       await onRefresh();
       setStatusMessage(
-        `Delivered ${res.photos.length} photo(s) directly to ${res.client.fullName}'s private S3 gallery.`
+        `Delivered ${res.photos.length} photo(s) directly to ${res.client.fullName}'s private gallery.`
       );
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Delivery upload failed.');
@@ -263,8 +346,8 @@ export function PhotographerDashboardView({
           <h1 className="font-editorial text-4xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tracking-tight">
             {user.fullName}
           </h1>
-          <p className="font-mono text-xs text-[#71717A] dark:text-[#8B8B96]">
-            {studio?.mode === 'aws-live' ? `Live AWS (${studio.region})` : 'Local Cloud Adapter'} · Bucket: {studio?.s3Bucket || 'capturing-moments-media'}
+          <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
+            Manage bookings, client galleries, and studio deliveries.
           </p>
         </div>
 
@@ -306,6 +389,11 @@ export function PhotographerDashboardView({
             }`}
           >
             {tab.label}
+            {tab.id === 'payments' && paymentSummary.pending > 0 && (
+              <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-mono tabular-nums rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
+                {paymentSummary.pending}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -347,8 +435,20 @@ export function PhotographerDashboardView({
                     {formatCurrency(studio?.stats.totalRevenueUsd ?? 0)}
                   </p>
                   <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
-                    {formatCurrency(studio?.stats.collectedRevenueUsd ?? 0)} collected
+                    {formatCurrency(studio?.stats.verifiedRevenueUsd ?? 0)} verified
                   </p>
+                  {(studio?.stats.pendingVerificationCount ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentFilter('Pending Verification');
+                        setActiveTab('payments');
+                      }}
+                      className="text-[11px] text-amber-700 dark:text-amber-400 hover:underline mt-0.5 cursor-pointer"
+                    >
+                      {studio?.stats.pendingVerificationCount} awaiting verification
+                    </button>
+                  )}
                 </div>
                 <div>
                   <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Archive Stored</p>
@@ -408,7 +508,7 @@ export function PhotographerDashboardView({
 
                   {photos.length === 0 ? (
                     <p className="text-sm text-[#52525B] dark:text-[#A1A1AA] py-4">
-                      No photographs have been uploaded yet. Use Deliver Photos to publish edited frames to a client&apos;s private S3 gallery.
+                      No photographs have been uploaded yet. Use Deliver Photos to publish edited frames to a client&apos;s private gallery.
                     </p>
                   ) : (
                     <div className="grid grid-cols-3 gap-2.5">
@@ -583,17 +683,33 @@ export function PhotographerDashboardView({
                           {' · '}
                           {b.userName} ({b.userEmail})
                           {' · '}
-                          <span
-                            className={
-                              b.paymentStatus === 'Paid'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-amber-700 dark:text-amber-400'
+                          {(() => {
+                            const vState = getBookingVerificationStatus(b);
+                            if (vState === 'Verified') {
+                              return (
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  Paid · Verified ({b.payment?.methodLabel || 'Online'})
+                                </span>
+                              );
                             }
-                          >
-                            {b.paymentStatus === 'Paid'
-                              ? `Paid via ${b.payment?.methodLabel || 'Online'}`
-                              : 'Unpaid'}
-                          </span>
+                            if (vState === 'Pending Verification') {
+                              return (
+                                <span className="text-amber-700 dark:text-amber-400">
+                                  Paid · Pending Verification ({b.payment?.methodLabel || 'Online'})
+                                </span>
+                              );
+                            }
+                            if (vState === 'Rejected') {
+                              return (
+                                <span className="text-red-700 dark:text-red-400">
+                                  Payment Rejected
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="text-amber-700 dark:text-amber-400">Unpaid</span>
+                            );
+                          })()}
                         </p>
                         <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
                           {b.eventTitle}
@@ -605,9 +721,6 @@ export function PhotographerDashboardView({
                             : ''}{' '}
                           · {b.location}
                           {b.photographerName ? ` · Assigned: ${b.photographerName}` : ''}
-                        </p>
-                        <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] break-all">
-                          s3://{b.s3Prefix}
                         </p>
                       </div>
 
@@ -629,6 +742,19 @@ export function PhotographerDashboardView({
                             </option>
                           ))}
                         </select>
+                        {b.paymentStatus === 'Paid' &&
+                          getBookingVerificationStatus(b) === 'Pending Verification' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentFilter('Pending Verification');
+                                setActiveTab('payments');
+                              }}
+                              className="px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer"
+                            >
+                              Verify Payment
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => {
@@ -650,7 +776,254 @@ export function PhotographerDashboardView({
             </div>
           )}
 
-          {/* DELIVER PHOTOS TO CLIENT S3 PREFIX */}
+          {/* PAYMENT VERIFICATION */}
+          {effectiveTab === 'payments' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-[#E4E4E7] dark:border-[#27272A] py-5 gap-6">
+                <div>
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Submitted Payments</p>
+                  <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
+                    {paymentSummary.submitted}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Pending Verification</p>
+                  <p className="font-mono text-2xl font-medium text-amber-700 dark:text-amber-400 mt-1 tabular-nums">
+                    {paymentSummary.pending}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Verified Payments</p>
+                  <p className="font-mono text-2xl font-medium text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
+                    {paymentSummary.verified}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Verified Revenue</p>
+                  <p className="font-mono text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
+                    {formatInr(paymentSummary.verifiedRevenueInr)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg overflow-x-auto max-w-full">
+                  {PAYMENT_FILTERS.map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setPaymentFilter(filter)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        paymentFilter === filter
+                          ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                          : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+                      }`}
+                    >
+                      {filter}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setOnlyMine((prev) => !prev)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
+                    onlyMine
+                      ? 'bg-[#0D0D0F] dark:bg-white text-white dark:text-[#0D0D0F] border-[#0D0D0F] dark:border-white'
+                      : 'bg-white dark:bg-[#141417] text-[#52525B] dark:text-[#A1A1AA] border-[#D4D4D8] dark:border-[#3F3F46] hover:border-[#0D0D0F] dark:hover:border-white'
+                  }`}
+                >
+                  Requested for me
+                </button>
+              </div>
+
+              {filteredPaymentBookings.length === 0 ? (
+                <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center space-y-2">
+                  <CreditCard className="w-6 h-6 mx-auto text-[#71717A] dark:text-[#8B8B96]" aria-hidden="true" />
+                  <p className="font-editorial text-2xl text-[#0D0D0F] dark:text-[#F4F4F5]">
+                    No payments in this view
+                  </p>
+                  <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
+                    Submitted client payments appear here for amount verification and confirmation.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {filteredPaymentBookings.map((b) => {
+                    const vState = getBookingVerificationStatus(b);
+                    const selectedInr = toInrAmount(b.priceUsd);
+                    const paidInr = b.payment?.amountInr ?? null;
+                    const amountsMatch = paidInr !== null && paidInr === selectedInr;
+                    const isBusy = verifyingBookingId === b.id;
+
+                    return (
+                      <article
+                        key={b.id}
+                        className="border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl p-6 space-y-5"
+                      >
+                        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-mono text-[#0D0D0F] dark:text-[#F4F4F5]">
+                                {b.referenceCode}
+                              </span>
+                              <span className="text-[#71717A] dark:text-[#8B8B96]">·</span>
+                              <span className="text-[#52525B] dark:text-[#A1A1AA]">
+                                {b.userName} ({b.userEmail})
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                                  vState === 'Verified'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
+                                    : vState === 'Rejected'
+                                      ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/70'
+                                      : vState === 'Pending Verification'
+                                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
+                                        : 'bg-[#F4F4F5] dark:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA]'
+                                }`}
+                              >
+                                {vState}
+                              </span>
+                            </div>
+                            <h3 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                              {b.eventTitle}
+                            </h3>
+                            <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
+                              {b.packageName} · {formatReadableDate(b.eventDate)} at {b.eventTime} · Booking Status: {b.status}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3 shrink-0 bg-[#F7F7F8] dark:bg-[#1C1C21] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg px-4 py-3 text-xs">
+                            <div>
+                              <p className="text-[#71717A] dark:text-[#8B8B96]">Selected Booking Amount</p>
+                              <p className="font-mono text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums mt-0.5">
+                                {formatInr(selectedInr)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[#71717A] dark:text-[#8B8B96]">Payment Method Amount</p>
+                              <p className="font-mono text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] tabular-nums mt-0.5">
+                                {paidInr !== null ? formatInr(paidInr) : '—'}
+                              </p>
+                            </div>
+                            {paidInr !== null && (
+                              <div className="col-span-2 pt-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center gap-1.5">
+                                {amountsMatch ? (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                      Amounts match exactly
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" aria-hidden="true" />
+                                    <span className="text-red-700 dark:text-red-400 font-medium">
+                                      Amount mismatch — cannot verify
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {b.payment ? (
+                          <div className="space-y-4 pt-4 border-t border-[#E4E4E7] dark:border-[#27272A]">
+                            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                              <div>
+                                <dt className="text-[#71717A] dark:text-[#8B8B96]">Payment Method</dt>
+                                <dd className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-0.5">
+                                  {b.payment.methodLabel} · {b.payment.summary}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-[#71717A] dark:text-[#8B8B96]">Transaction / UTR Reference</dt>
+                                <dd className="font-mono text-[#0D0D0F] dark:text-[#F4F4F5] mt-0.5 break-all">
+                                  {b.payment.transactionRef}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-[#71717A] dark:text-[#8B8B96]">Submitted At</dt>
+                                <dd className="text-[#0D0D0F] dark:text-[#F4F4F5] mt-0.5">
+                                  {new Date(b.payment.paidAt).toLocaleString()}
+                                </dd>
+                              </div>
+                            </dl>
+
+                            {(b.payment.verifiedBy || b.payment.verificationNote) && (
+                              <div className="text-xs bg-[#F7F7F8] dark:bg-[#1C1C21] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg px-3.5 py-2.5 text-[#52525B] dark:text-[#A1A1AA] space-y-0.5">
+                                {b.payment.verifiedBy && (
+                                  <p>
+                                    {vState === 'Verified' ? 'Verified' : 'Reviewed'} by{' '}
+                                    <span className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                                      {b.payment.verifiedBy}
+                                    </span>
+                                    {b.payment.verifiedAt
+                                      ? ` · ${new Date(b.payment.verifiedAt).toLocaleString()}`
+                                      : ''}
+                                  </p>
+                                )}
+                                {b.payment.verificationNote && (
+                                  <p>Note: {b.payment.verificationNote}</p>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                              <input
+                                type="text"
+                                maxLength={240}
+                                value={verifyNotes[b.id] ?? ''}
+                                onChange={(e) =>
+                                  setVerifyNotes((prev) => ({
+                                    ...prev,
+                                    [b.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional verification note or rejection reason..."
+                                className="flex-1 px-3 py-2 text-xs bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                              />
+                              <div className="flex items-center gap-2 shrink-0">
+                                {vState !== 'Verified' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || !amountsMatch}
+                                    onClick={() => handleVerifyPayment(b.id, 'verify')}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+                                  >
+                                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                    {isBusy ? 'Saving...' : 'Verify Payment'}
+                                  </button>
+                                )}
+                                {vState !== 'Rejected' && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleVerifyPayment(b.id, 'reject')}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/70 bg-white dark:bg-[#141417] hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-[#71717A] dark:text-[#8B8B96] pt-3 border-t border-[#E4E4E7] dark:border-[#27272A]">
+                            Client has not submitted payment yet. Once paid, the exact selected amount and transaction reference will appear here for verification.
+                          </p>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* DELIVER PHOTOS TO CLIENT GALLERY */}
           {effectiveTab === 'deliver' && (
             <form
               onSubmit={handleDeliver}
@@ -661,7 +1034,7 @@ export function PhotographerDashboardView({
                   Deliver Edited Photos to Client Gallery
                 </h2>
                 <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                  Files uploaded here are written straight to the selected client&apos;s isolated Amazon S3 prefix and appear in their private gallery with signed download links.
+                  Files uploaded here appear directly in the selected client&apos;s private gallery for viewing and download.
                 </p>
               </div>
 
@@ -831,7 +1204,7 @@ export function PhotographerDashboardView({
                       className="px-6 py-2.5 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       {delivering
-                        ? 'Publishing to Client S3...'
+                        ? 'Delivering Photos...'
                         : `Deliver ${files.length || ''} Photo${files.length === 1 ? '' : 's'}`}
                     </button>
                   </div>
@@ -848,7 +1221,7 @@ export function PhotographerDashboardView({
                   <Users className="w-6 h-6 mx-auto text-[#71717A] dark:text-[#8B8B96]" aria-hidden="true" />
                   <p className="font-editorial text-2xl text-[#0D0D0F] dark:text-[#F4F4F5]">No clients registered yet</p>
                   <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
-                    Client accounts created via the Client Portal appear here with their S3 storage summary.
+                    Client accounts created via the Client Portal appear here with their booking and gallery summary.
                   </p>
                 </div>
               ) : (
@@ -857,7 +1230,6 @@ export function PhotographerDashboardView({
                     <thead>
                       <tr className="border-b border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         <th className="py-3 px-4">Client</th>
-                        <th className="py-3 px-4">S3 Prefix</th>
                         <th className="py-3 px-4">Bookings</th>
                         <th className="py-3 px-4">Photos</th>
                         <th className="py-3 px-4">Storage</th>
@@ -870,12 +1242,6 @@ export function PhotographerDashboardView({
                           <td className="py-3.5 px-4">
                             <p className="font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">{c.fullName}</p>
                             <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">{c.email}</p>
-                          </td>
-                          <td className="py-3.5 px-4 font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                            <span className="inline-flex items-center gap-1.5">
-                              <FolderOpen className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-                              {c.s3Prefix}
-                            </span>
                           </td>
                           <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#0D0D0F] dark:text-[#F4F4F5]">
                             {c.bookingCount}

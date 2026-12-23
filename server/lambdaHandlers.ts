@@ -24,6 +24,7 @@ import {
   dbRecordLoginHistory,
   dbSavePasswordReset,
   dbStudioUpdateBookingStatus,
+  dbStudioVerifyBookingPayment,
   dbUpdateBookingPricing,
   dbUpdateBookingStatus,
   dbUpdatePhotographerProfile,
@@ -1049,6 +1050,7 @@ export async function handlePayBooking(
     cardBrand?: string;
     cardHolder?: string;
     bankName?: string;
+    expectedAmountInr?: number;
   }
 ) {
   const ctx = createLambdaContext('capturing-moments-booking-pay');
@@ -1063,7 +1065,11 @@ export async function handlePayBooking(
       ctx,
     };
   }
-  if (booking.paymentStatus === 'Paid' && booking.payment) {
+  if (
+    booking.paymentStatus === 'Paid' &&
+    booking.payment &&
+    booking.payment.verificationStatus !== 'Rejected'
+  ) {
     return {
       statusCode: 409,
       body: { error: 'This booking has already been paid.', booking },
@@ -1143,6 +1149,21 @@ export async function handlePayBooking(
   // Authoritative server-side amount (never trusts any client-supplied amount)
   const amountUsd = booking.priceUsd;
   const amountInr = Math.round(amountUsd * USDT_TO_INR_RATE);
+  if (
+    input.expectedAmountInr !== undefined &&
+    input.expectedAmountInr !== null &&
+    Number(input.expectedAmountInr) !== amountInr
+  ) {
+    return {
+      statusCode: 409,
+      body: {
+        error: 'The selected booking amount does not match the payment amount. Please refresh and try again.',
+        expectedAmountInr: amountInr,
+      },
+      ctx,
+    };
+  }
+
   const now = new Date().toISOString();
   const transactionRef = `TXN-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
@@ -1153,10 +1174,12 @@ export async function handlePayBooking(
     summary,
     amountUsd,
     amountInr,
+    expectedAmountInr: amountInr,
     currency: 'INR',
     status: 'Paid',
     paidAt: now,
     mode: 'demo-checkout',
+    verificationStatus: 'Pending Verification',
   };
 
   const updated = await dbRecordBookingPayment(booking.id, user.id, payment);
@@ -1446,8 +1469,31 @@ export async function handleStudioOverview(photographer: PublicUser) {
     .reduce((sum, b) => sum + b.priceUsd, 0);
 
   const collectedRevenueUsd = bookings
-    .filter((b) => b.status !== 'Cancelled' && b.paymentStatus === 'Paid')
+    .filter(
+      (b) =>
+        b.status !== 'Cancelled' &&
+        b.paymentStatus === 'Paid' &&
+        b.payment?.verificationStatus !== 'Rejected'
+    )
     .reduce((sum, b) => sum + b.priceUsd, 0);
+
+  const verifiedRevenueUsd = bookings
+    .filter(
+      (b) =>
+        b.status !== 'Cancelled' &&
+        b.paymentStatus === 'Paid' &&
+        b.payment?.verificationStatus === 'Verified'
+    )
+    .reduce((sum, b) => sum + b.priceUsd, 0);
+
+  const pendingVerificationCount = bookings.filter(
+    (b) =>
+      b.status !== 'Cancelled' &&
+      b.paymentStatus === 'Paid' &&
+      b.payment &&
+      (b.payment.verificationStatus === 'Pending Verification' ||
+        !b.payment.verificationStatus)
+  ).length;
 
   return {
     statusCode: 200,
@@ -1463,6 +1509,8 @@ export async function handleStudioOverview(photographer: PublicUser) {
         totalBytes: photos.reduce((sum, p) => sum + p.sizeBytes, 0),
         totalRevenueUsd,
         collectedRevenueUsd,
+        verifiedRevenueUsd,
+        pendingVerificationCount,
         ...(canViewHistory ? { loginEventCount: loginHistory.length } : {}),
       },
       clients,
@@ -1492,6 +1540,81 @@ export async function handleStudioUpdateBookingStatus(
   if (!updated) {
     return { statusCode: 404, body: { error: 'Booking not found.' }, ctx };
   }
+  return {
+    statusCode: 200,
+    body: { booking: updated, lambdaRequestId: ctx.requestId },
+    ctx,
+  };
+}
+
+// Lambda: studioVerifyPayment (photographer role only; confirms paid amount matches selected booking amount)
+export async function handleStudioVerifyPayment(
+  photographer: PublicUser,
+  bookingId: string,
+  input: {
+    decision?: string;
+    note?: string;
+  }
+) {
+  const ctx = createLambdaContext('capturing-moments-studio-payment-verify');
+  if (photographer.role !== 'photographer') {
+    return { statusCode: 403, body: { error: 'Photographer portal access required.' }, ctx };
+  }
+
+  const decision = String(input.decision || '').trim().toLowerCase();
+  if (decision !== 'verify' && decision !== 'reject') {
+    return {
+      statusCode: 400,
+      body: { error: 'Decision must be either verify or reject.' },
+      ctx,
+    };
+  }
+
+  const booking = await dbGetBookingById(bookingId);
+  if (!booking) {
+    return { statusCode: 404, body: { error: 'Booking not found.' }, ctx };
+  }
+  if (!booking.payment || booking.paymentStatus !== 'Paid') {
+    return {
+      statusCode: 400,
+      body: { error: 'This booking does not have a submitted payment to verify yet.' },
+      ctx,
+    };
+  }
+
+  const expectedAmountInr = Math.round(booking.priceUsd * USDT_TO_INR_RATE);
+  if (decision === 'verify' && booking.payment.amountInr !== expectedAmountInr) {
+    return {
+      statusCode: 409,
+      body: {
+        error: `Amount mismatch: booking total is ₹${expectedAmountInr.toLocaleString('en-IN')}, but payment recorded ₹${booking.payment.amountInr.toLocaleString('en-IN')}.`,
+      },
+      ctx,
+    };
+  }
+
+  const note = String(input.note || '').trim().slice(0, 240);
+  const verificationStatus = decision === 'verify' ? 'Verified' : 'Rejected';
+  const nextPayment: PaymentRecord = {
+    ...booking.payment,
+    expectedAmountInr,
+    verificationStatus,
+    verifiedBy: photographer.fullName,
+    verifiedById: photographer.id,
+    verifiedAt: new Date().toISOString(),
+    ...(note ? { verificationNote: note } : { verificationNote: undefined }),
+  };
+
+  const nextBookingStatus: BookingRecord['status'] =
+    decision === 'verify' && booking.status === 'Pending'
+      ? 'Confirmed'
+      : booking.status;
+
+  const updated = await dbStudioVerifyBookingPayment(bookingId, nextPayment, nextBookingStatus);
+  if (!updated) {
+    return { statusCode: 404, body: { error: 'Booking not found.' }, ctx };
+  }
+
   return {
     statusCode: 200,
     body: { booking: updated, lambdaRequestId: ctx.requestId },

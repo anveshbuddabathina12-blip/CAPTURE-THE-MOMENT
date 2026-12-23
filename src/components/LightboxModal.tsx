@@ -9,7 +9,6 @@ export interface LightboxSlide {
   src: string;
   metaLine: string;
   caption?: string;
-  s3Key?: string;
   downloadUrl?: string;
   expiresAt?: string;
   canManage?: boolean;
@@ -149,10 +148,9 @@ export function LightboxModal({
           <p className="font-mono tabular-nums">{slide.metaLine}</p>
         </div>
         <div className="flex flex-col md:items-end gap-1 shrink-0 font-mono text-[11px] text-white/55">
-          {slide.s3Key && <span className="truncate max-w-md">s3://{slide.s3Key}</span>}
           {slide.expiresAt && (
             <span>
-              Signed URL valid until {new Date(slide.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              Private link valid until {new Date(slide.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
           {slides.length > 1 && (

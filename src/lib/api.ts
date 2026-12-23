@@ -1,5 +1,4 @@
 import type {
-  ArchitectureSummary,
   BookingRecord,
   CouponInfo,
   LoginHistoryRecord,
@@ -216,6 +215,7 @@ export const api = {
       cardBrand?: string;
       cardHolder?: string;
       bankName?: string;
+      expectedAmountInr?: number;
     }
   ) =>
     requestJson<{ booking: BookingRecord; payment: PaymentRecord; lambdaRequestId: string }>(
@@ -252,9 +252,6 @@ export const api = {
       { method: 'DELETE' },
       token
     ),
-
-  getArchitecture: (token: string) =>
-    requestJson<ArchitectureSummary>('/api/cloud/architecture', {}, token),
 
   getStudioOverview: (token: string) =>
     requestJson<StudioOverview>('/api/studio/overview', {}, token),
@@ -323,6 +320,17 @@ export const api = {
       token
     ),
 
+  studioVerifyPayment: (
+    token: string,
+    bookingId: string,
+    payload: { decision: 'verify' | 'reject'; note?: string }
+  ) =>
+    requestJson<{ booking: BookingRecord; lambdaRequestId: string }>(
+      `/api/studio/bookings/${encodeURIComponent(bookingId)}/payment-verify`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+
   studioDeliverPhotos: (token: string, clientId: string, formData: FormData) =>
     requestJson<{
       photos: PhotoItem[];
@@ -346,13 +354,20 @@ export function formatBytes(bytes: number): string {
 
 export const USDT_TO_INR_RATE = 92.5;
 
-export function formatCurrency(amountUsdOrUsdt: number): string {
-  const inr = Math.round(amountUsdOrUsdt * USDT_TO_INR_RATE);
+export function toInrAmount(amountUsdOrUsdt: number): number {
+  return Math.round(amountUsdOrUsdt * USDT_TO_INR_RATE);
+}
+
+export function formatInr(amountInr: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     maximumFractionDigits: 0,
-  }).format(inr);
+  }).format(Math.round(amountInr));
+}
+
+export function formatCurrency(amountUsdOrUsdt: number): string {
+  return formatInr(toInrAmount(amountUsdOrUsdt));
 }
 
 export function parsePackageHours(duration: string): number {

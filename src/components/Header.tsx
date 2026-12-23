@@ -28,7 +28,6 @@ export function Header({ currentRoute, user, onNavigate }: HeaderProps) {
     { label: 'Photographers', route: 'photographers' },
     { label: 'Packages', route: 'packages' },
     { label: 'Book', route: 'book' },
-    { label: 'Architecture', route: 'architecture' },
     {
       label: user?.role === 'photographer' ? 'Studio' : 'Dashboard',
       route: accountRoute,
