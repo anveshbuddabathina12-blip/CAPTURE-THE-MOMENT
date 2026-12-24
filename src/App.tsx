@@ -30,8 +30,31 @@ import type {
   StudioOverview,
 } from './types';
 
+function getInitialNavigationState(): {
+  route: AppRoute;
+  authMode: 'login' | 'register';
+} {
+  try {
+    const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    if (pathname === '/register' || pathname === '/signup') {
+      return { route: 'auth', authMode: 'register' };
+    }
+    if (pathname === '/login' || pathname === '/signin' || pathname === '/auth') {
+      return { route: 'auth', authMode: 'login' };
+    }
+    if (pathname === '/packages') return { route: 'packages', authMode: 'login' };
+    if (pathname === '/photographers') return { route: 'photographers', authMode: 'login' };
+    if (pathname === '/book') return { route: 'book', authMode: 'login' };
+  } catch {
+    // Ignore location access errors
+  }
+  return { route: 'home', authMode: 'login' };
+}
+
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('home');
+  const initialNav = getInitialNavigationState();
+  const [route, setRoute] = useState<AppRoute>(initialNav.route);
+  const [initialAuthMode, setInitialAuthMode] = useState<'login' | 'register'>(initialNav.authMode);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('cm_theme');
@@ -202,6 +225,7 @@ export default function App() {
     if (nextRoute === 'auth') {
       setRequestedPortal(null);
       setPostAuthRoute(null);
+      setInitialAuthMode('login');
     }
     if (nextRoute === 'dashboard') {
       if (!user) {
@@ -251,24 +275,31 @@ export default function App() {
 
   const handleAuthenticated = async (nextUser: PublicUser, nextToken: string) => {
     const canAccessHistory = Boolean(nextUser.canManageLoginHistory);
+    const nextRoute: AppRoute =
+      nextUser.role === 'photographer'
+        ? 'studio'
+        : postAuthRoute === 'book'
+          ? 'book'
+          : 'dashboard';
+
     setUser(nextUser);
     setToken(nextToken);
     setAuthContextMessage('');
     setRequestedPortal(null);
+    setPostAuthRoute(null);
+    setInitialAuthMode('login');
     if (!canAccessHistory) {
       setDashboardTab('overview');
     }
+    setRoute(nextRoute);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     if (nextUser.role === 'photographer') {
-      await loadStudioWorkspace(nextToken, canAccessHistory);
+      void loadStudioWorkspace(nextToken, canAccessHistory);
       loadPhotographers();
-      setRoute('studio');
     } else {
-      await loadClientWorkspace(nextToken, canAccessHistory);
-      setRoute(postAuthRoute === 'book' ? 'book' : 'dashboard');
+      void loadClientWorkspace(nextToken, canAccessHistory);
     }
-    setPostAuthRoute(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSignOut = async () => {
@@ -414,7 +445,7 @@ export default function App() {
         {route === 'auth' && (
           <AuthView
             initialPortal={requestedPortal}
-            initialMode={authContextMessage.includes('register') ? 'register' : 'login'}
+            initialMode={authContextMessage.includes('register') ? 'register' : initialAuthMode}
             contextMessage={authContextMessage}
             onAuthenticated={handleAuthenticated}
           />

@@ -182,9 +182,18 @@ function readLocalDb(): LocalDatabaseSchema {
 
 function writeLocalDb(data: LocalDatabaseSchema): void {
   ensureLocalStorageDirs();
-  const tempPath = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tempPath, DB_FILE);
+  const tempPath = `${DB_FILE}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tempPath, DB_FILE);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+    } catch {
+      // Ignore cleanup failure
+    }
+    throw err;
+  }
 }
 
 // ---------- Signed URL helpers (mirrors AWS S3 Presigned URLs) ----------

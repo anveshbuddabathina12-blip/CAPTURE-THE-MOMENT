@@ -763,6 +763,11 @@ app.get('/api/s3/object', (req, res) => {
   res.send(buffer);
 });
 
+// Explicit JSON 404 for unknown API endpoints (prevents HTML SPA fallback)
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'Requested service endpoint was not found.' });
+});
+
 // API error handler
 app.use('/api', (err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error('API Error:', err.message);

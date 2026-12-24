@@ -112,6 +112,10 @@ export function AuthView({
   }, [initialPortal]);
 
   useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
     api
       .getOAuthProviders()
       .then((res) => setOAuthProviders(res.providers))
@@ -153,7 +157,7 @@ export function AuthView({
 
   const choosePortal = (portal: PortalType) => {
     setSelectedPortal(portal);
-    setMode('login');
+    setMode(initialMode);
     setError('');
     setStatusMessage('');
     setPassword('');

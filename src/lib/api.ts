@@ -29,9 +29,17 @@ async function requestJson<T>(
   }
 
   const res = await fetch(url, { ...options, headers });
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
+    if (res.status === 404 && !data.error) {
+      throw new Error('Requested service endpoint could not be reached (404). Please refresh and try again.');
+    }
     throw new Error(data.error || `Request failed (${res.status}).`);
+  }
+  if (!isJson) {
+    throw new Error('Unexpected response from server. Please refresh the page and try again.');
   }
   return data as T;
 }
