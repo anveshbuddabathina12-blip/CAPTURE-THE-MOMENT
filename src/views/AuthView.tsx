@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Camera, Eye, EyeOff, KeyRound, Users } from 'lucide-react';
 import { SmartImage } from '../components/SmartImage';
+import { useFirebase } from '../context/FirebaseProvider';
 import { api } from '../lib/api';
+import { recordFirestoreLoginEvent, syncFirebaseUserProfile } from '../lib/firestoreStore';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import type {
   OAuthProvider,
@@ -16,7 +18,7 @@ interface AuthViewProps {
   initialPortal?: PortalType | null;
   initialMode?: 'login' | 'register';
   contextMessage?: string;
-  onAuthenticated: (user: PublicUser, token: string) => void;
+  onAuthenticated: (user: PublicUser, token: string, source?: 'express' | 'firebase') => void;
 }
 
 const SOCIAL_PROVIDERS: {
@@ -78,6 +80,7 @@ export function AuthView({
   contextMessage,
   onAuthenticated,
 }: AuthViewProps) {
+  const { signInWithGoogle } = useFirebase();
   const [selectedPortal, setSelectedPortal] = useState<PortalType | null>(initialPortal);
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [oauthProviders, setOAuthProviders] = useState<OAuthProviderAvailability | null>(null);
@@ -178,6 +181,26 @@ export function AuthView({
     setError('');
     setStatusMessage('');
     setOAuthLoading(provider);
+
+    if (provider === 'google') {
+      try {
+        const fbUser = await signInWithGoogle();
+        const syncedUser = await syncFirebaseUserProfile(fbUser, selectedPortal);
+        void recordFirestoreLoginEvent(fbUser, selectedPortal, 'oauth');
+        onAuthenticated(syncedUser, 'firebase-session', 'firebase');
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message.includes('popup-closed-by-user')
+            ? 'Google sign-in popup was closed before completing.'
+            : err instanceof Error
+              ? err.message
+              : 'Google sign-in could not be completed.';
+        setError(message);
+      } finally {
+        setOAuthLoading(null);
+      }
+      return;
+    }
 
     try {
       const { url } = await api.getOAuthUrl(provider, selectedPortal);
@@ -376,9 +399,7 @@ export function AuthView({
     ? 'text-white/60'
     : 'text-[#71717A] dark:text-[#8B8B96]';
 
-  const anySocialConfigured = oauthProviders
-    ? SOCIAL_PROVIDERS.some((p) => oauthProviders[p.id])
-    : true;
+  const anySocialConfigured = true;
 
   return (
     <div className="animate-view-enter max-w-[1160px] mx-auto px-6 py-12 lg:py-16">

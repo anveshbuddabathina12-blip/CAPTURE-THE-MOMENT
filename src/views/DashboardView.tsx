@@ -45,6 +45,11 @@ interface DashboardViewProps {
   onPhotoDeleted: (photoId: string) => void;
   onBookingUpdated: (booking: BookingRecord) => void;
   onBookingDeleted: (bookingId: string) => void;
+  onUpdateBookingStatusApi?: (
+    booking: BookingRecord,
+    status: BookingRecord['status']
+  ) => Promise<BookingRecord>;
+  onDeleteBookingApi?: (bookingId: string) => Promise<void>;
   onPayBooking: (booking: BookingRecord) => void;
 }
 
@@ -75,6 +80,8 @@ export function DashboardView({
   onPhotoDeleted,
   onBookingUpdated,
   onBookingDeleted,
+  onUpdateBookingStatusApi,
+  onDeleteBookingApi,
   onPayBooking,
 }: DashboardViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -183,8 +190,12 @@ export function DashboardView({
   ) => {
     setActionError('');
     try {
-      const res = await api.updateBookingStatus(token, bookingId, status);
-      onBookingUpdated(res.booking);
+      const target = bookings.find((b) => b.id === bookingId);
+      const updated =
+        onUpdateBookingStatusApi && target
+          ? await onUpdateBookingStatusApi(target, status)
+          : (await api.updateBookingStatus(token, bookingId, status)).booking;
+      onBookingUpdated(updated);
       setActionMessage(`Booking updated to ${status}.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to update booking.');
@@ -194,7 +205,11 @@ export function DashboardView({
   const handleDeleteBooking = async (bookingId: string) => {
     setActionError('');
     try {
-      await api.deleteBooking(token, bookingId);
+      if (onDeleteBookingApi) {
+        await onDeleteBookingApi(bookingId);
+      } else {
+        await api.deleteBooking(token, bookingId);
+      }
       onBookingDeleted(bookingId);
       setActionMessage('Booking removed.');
     } catch (err) {

@@ -33,6 +33,11 @@ interface PaymentViewProps {
   booking: BookingRecord;
   token: string;
   merchantUpiId?: string;
+  onApplyCoupon?: (booking: BookingRecord, code: string) => Promise<BookingRecord>;
+  onPayBooking?: (
+    booking: BookingRecord,
+    payload: Parameters<typeof api.payBooking>[2]
+  ) => Promise<BookingRecord>;
   onBookingUpdated?: (booking: BookingRecord) => void;
   onPaid: (booking: BookingRecord) => void;
   onPayLater: () => void;
@@ -122,6 +127,8 @@ export function PaymentView({
   booking,
   token,
   merchantUpiId = 'capturingmoments@okaxis',
+  onApplyCoupon,
+  onPayBooking,
   onBookingUpdated,
   onPaid,
   onPayLater,
@@ -173,8 +180,10 @@ export function PaymentView({
     setCouponInput(code);
     setCouponLoading(true);
     try {
-      const res = await api.applyBookingCoupon(token, booking.id, code);
-      onBookingUpdated?.(res.booking);
+      const updated = onApplyCoupon
+        ? await onApplyCoupon(booking, code)
+        : (await api.applyBookingCoupon(token, booking.id, code)).booking;
+      onBookingUpdated?.(updated);
     } catch (err) {
       setCouponError(err instanceof Error ? err.message : 'Unable to apply coupon.');
     } finally {
@@ -186,9 +195,11 @@ export function PaymentView({
     setCouponError('');
     setCouponLoading(true);
     try {
-      const res = await api.applyBookingCoupon(token, booking.id, '');
+      const updated = onApplyCoupon
+        ? await onApplyCoupon(booking, '')
+        : (await api.applyBookingCoupon(token, booking.id, '')).booking;
       setCouponInput('');
-      onBookingUpdated?.(res.booking);
+      onBookingUpdated?.(updated);
     } catch (err) {
       setCouponError(err instanceof Error ? err.message : 'Unable to remove coupon.');
     } finally {
@@ -273,12 +284,14 @@ export function PaymentView({
 
     setSubmitting(true);
     try {
-      const res = await api.payBooking(token, booking.id, payload);
+      const paidBooking = onPayBooking
+        ? await onPayBooking(booking, payload)
+        : (await api.payBooking(token, booking.id, payload)).booking;
       // Clear sensitive card fields from component state immediately
       setCardNumber('');
       setCardExpiry('');
       setCardCvv('');
-      onPaid(res.booking);
+      onPaid(paidBooking);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to complete payment right now.');
     } finally {

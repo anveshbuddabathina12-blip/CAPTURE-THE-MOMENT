@@ -28,6 +28,26 @@ interface BookingViewProps {
   user: PublicUser | null;
   token: string | null;
   onRequireAuth: (message: string) => void;
+  onCreateBooking?: (
+    pkg: PhotographyPackage,
+    payload: {
+      eventTitle: string;
+      eventDate: string;
+      eventTime: string;
+      durationHours: number;
+      isCustomDuration: boolean;
+      photographerId?: string;
+      photographerName?: string;
+      originalPriceUsd: number;
+      priceUsd: number;
+      couponCode?: string;
+      couponLabel?: string;
+      discountAmountUsd?: number;
+      location: string;
+      guestCount: number;
+      notes: string;
+    }
+  ) => Promise<BookingRecord>;
   onBooked: (booking: BookingRecord) => void;
 }
 
@@ -45,6 +65,7 @@ export function BookingView({
   user,
   token,
   onRequireAuth,
+  onCreateBooking,
   onBooked,
 }: BookingViewProps) {
   const [packageId, setPackageId] = useState(
@@ -210,19 +231,44 @@ export function BookingView({
 
     setSubmitting(true);
     try {
-      const res = await api.createBooking(token, {
-        packageId: selectedPackage.id,
-        eventTitle,
-        eventDate,
-        eventTime,
-        durationHours,
-        photographerId,
-        ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
-        location,
-        guestCount,
-        notes,
-      });
-      onBooked(res.booking);
+      if (onCreateBooking) {
+        const created = await onCreateBooking(selectedPackage, {
+          eventTitle,
+          eventDate,
+          eventTime,
+          durationHours,
+          isCustomDuration,
+          photographerId,
+          photographerName: selectedPhotographer?.fullName,
+          originalPriceUsd: estimatedPriceUsd,
+          priceUsd: finalPayableUsd,
+          ...(appliedCoupon
+            ? {
+                couponCode: appliedCoupon.code,
+                couponLabel: appliedCoupon.label,
+                discountAmountUsd: appliedCoupon.discountAmountUsd,
+              }
+            : {}),
+          location,
+          guestCount,
+          notes,
+        });
+        onBooked(created);
+      } else {
+        const res = await api.createBooking(token, {
+          packageId: selectedPackage.id,
+          eventTitle,
+          eventDate,
+          eventTime,
+          durationHours,
+          photographerId,
+          ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
+          location,
+          guestCount,
+          notes,
+        });
+        onBooked(res.booking);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save booking.');
     } finally {

@@ -1,0 +1,623 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'anvesh.buddabathina12@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isAssignedPhotographer(data) {
+      return isVerified()
+        && ('photographerId' in data)
+        && data.photographerId is string
+        && data.photographerId == request.auth.uid;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (
+        (data[field] is int || data[field] is float)
+        && data[field] >= minVal
+        && data[field] <= maxVal
+      );
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function hasRejectedPayment(data) {
+      return ('payment' in data)
+        && data.payment is map
+        && ('verificationStatus' in data.payment)
+        && data.payment.verificationStatus == 'Rejected';
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create & update)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'email',
+          'phone',
+          'role',
+          'studioSpecialty',
+          'studioCity',
+          'studioBio',
+          'experienceYears',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && isOptionalString(data, 'phone', 32)
+        && data.role is string && data.role in ['client', 'photographer']
+        && isOptionalString(data, 'studioSpecialty', 100)
+        && isOptionalString(data, 'studioCity', 100)
+        && isOptionalString(data, 'studioBio', 240)
+        && isOptionalNumber(data, 'experienceYears', 0, 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicPhotographer(data, docId) {
+      return data.keys().hasAll([
+          'id',
+          'fullName',
+          'studioSpecialty',
+          'studioCity',
+          'experienceYears',
+          'completedShoots',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'fullName',
+          'studioSpecialty',
+          'studioCity',
+          'studioBio',
+          'experienceYears',
+          'completedShoots',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.studioSpecialty is string && data.studioSpecialty.size() >= 1 && data.studioSpecialty.size() <= 100
+        && data.studioCity is string && data.studioCity.size() >= 1 && data.studioCity.size() <= 100
+        && isOptionalString(data, 'studioBio', 240)
+        && (data.experienceYears is int || data.experienceYears is float)
+        && data.experienceYears >= 0 && data.experienceYears <= 60
+        && (data.completedShoots is int || data.completedShoots is float)
+        && data.completedShoots >= 0 && data.completedShoots <= 50000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(p) {
+      return p is map
+        && p.keys().hasAll([
+          'transactionRef',
+          'method',
+          'methodLabel',
+          'summary',
+          'amountUsd',
+          'amountInr',
+          'expectedAmountInr',
+          'currency',
+          'status',
+          'paidAt',
+          'mode',
+          'verificationStatus'
+        ])
+        && p.keys().hasOnly([
+          'transactionRef',
+          'method',
+          'methodLabel',
+          'summary',
+          'amountUsd',
+          'amountInr',
+          'expectedAmountInr',
+          'currency',
+          'status',
+          'paidAt',
+          'mode',
+          'verificationStatus',
+          'verifiedBy',
+          'verifiedById',
+          'verifiedAt',
+          'verificationNote'
+        ])
+        && p.transactionRef is string && p.transactionRef.size() >= 3 && p.transactionRef.size() <= 64
+        && p.method is string && p.method in ['upi', 'upi_qr', 'credit_card', 'debit_card', 'net_banking']
+        && p.methodLabel is string && p.methodLabel.size() >= 1 && p.methodLabel.size() <= 48
+        && p.summary is string && p.summary.size() >= 1 && p.summary.size() <= 160
+        && (p.amountUsd is int || p.amountUsd is float) && p.amountUsd > 0 && p.amountUsd <= 1000000
+        && (p.amountInr is int || p.amountInr is float) && p.amountInr > 0 && p.amountInr <= 100000000
+        && (p.expectedAmountInr is int || p.expectedAmountInr is float) && p.expectedAmountInr > 0 && p.expectedAmountInr <= 100000000
+        && p.amountInr == p.expectedAmountInr
+        && p.currency == 'INR'
+        && p.status == 'Paid'
+        && p.paidAt is timestamp
+        && p.mode == 'demo-checkout'
+        && p.verificationStatus in ['Pending Verification', 'Verified', 'Rejected']
+        && isOptionalString(p, 'verifiedBy', 120)
+        && isOptionalString(p, 'verifiedById', 128)
+        && isOptionalTimestamp(p, 'verifiedAt')
+        && isOptionalString(p, 'verificationNote', 240);
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id',
+          'referenceCode',
+          'ownerId',
+          'userEmail',
+          'userName',
+          'serviceCategory',
+          'packageId',
+          'packageName',
+          'priceUsd',
+          'eventTitle',
+          'eventDate',
+          'eventTime',
+          'location',
+          'guestCount',
+          'notes',
+          'status',
+          'paymentStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'referenceCode',
+          'ownerId',
+          'userEmail',
+          'userName',
+          'serviceCategory',
+          'packageId',
+          'packageName',
+          'originalPriceUsd',
+          'couponCode',
+          'couponLabel',
+          'discountAmountUsd',
+          'priceUsd',
+          'eventTitle',
+          'eventDate',
+          'eventTime',
+          'durationHours',
+          'isCustomDuration',
+          'photographerId',
+          'photographerName',
+          'location',
+          'guestCount',
+          'notes',
+          'status',
+          'paymentStatus',
+          'payment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == bookingId && isValidId(data.id)
+        && data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 180
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.serviceCategory is string && data.serviceCategory.size() >= 1 && data.serviceCategory.size() <= 64
+        && data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 64
+        && data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 120
+        && isOptionalNumber(data, 'originalPriceUsd', 1, 1000000)
+        && isOptionalString(data, 'couponCode', 32)
+        && isOptionalString(data, 'couponLabel', 80)
+        && isOptionalNumber(data, 'discountAmountUsd', 0, 1000000)
+        && (data.priceUsd is int || data.priceUsd is float) && data.priceUsd > 0 && data.priceUsd <= 1000000
+        && data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 160
+        && data.eventDate is string && data.eventDate.size() == 10 && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.eventTime is string && data.eventTime.size() >= 5 && data.eventTime.size() <= 16
+        && isOptionalNumber(data, 'durationHours', 0.5, 24)
+        && isOptionalBool(data, 'isCustomDuration')
+        && (!('photographerId' in data) || isValidId(data.photographerId))
+        && isOptionalString(data, 'photographerName', 120)
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 200
+        && (data.guestCount is int || data.guestCount is float) && data.guestCount >= 1 && data.guestCount <= 10000
+        && data.notes is string && data.notes.size() <= 1000
+        && data.status in ['Pending', 'Confirmed', 'Completed', 'Cancelled']
+        && data.paymentStatus in ['Unpaid', 'Paid', 'Refunded']
+        && (!('payment' in data) || isValidPaymentRecord(data.payment))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoMetadata(data, photoId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'eventTitle',
+          'category',
+          'captureDate',
+          'originalFilename',
+          'contentType',
+          'sizeBytes',
+          'storageKey',
+          'uploadedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'eventTitle',
+          'category',
+          'captureDate',
+          'originalFilename',
+          'contentType',
+          'sizeBytes',
+          'cameraNote',
+          'deliveredBy',
+          'storageKey',
+          'uploadedAt'
+        ])
+        && data.id is string && data.id == photoId && isValidId(data.id)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && data.captureDate is string && data.captureDate.size() == 10 && data.captureDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.originalFilename is string && data.originalFilename.size() >= 1 && data.originalFilename.size() <= 200
+        && data.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+        && (data.sizeBytes is int || data.sizeBytes is float) && data.sizeBytes >= 1 && data.sizeBytes <= 104857600
+        && isOptionalString(data, 'cameraNote', 200)
+        && isOptionalString(data, 'deliveredBy', 120)
+        && data.storageKey is string && data.storageKey.size() >= 1 && data.storageKey.size() <= 260
+        && data.uploadedAt is timestamp;
+    }
+
+    function isValidLoginHistory(data, eventId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'email',
+          'fullName',
+          'portal',
+          'method',
+          'eventType',
+          'status',
+          'deviceSummary',
+          'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'email',
+          'fullName',
+          'portal',
+          'method',
+          'eventType',
+          'status',
+          'deviceSummary',
+          'timestamp',
+          'reason'
+        ])
+        && data.id is string && data.id == eventId && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.portal in ['client', 'photographer']
+        && data.method in ['password', 'google', 'facebook', 'github']
+        && data.eventType in ['login', 'register', 'oauth', 'portal_switch', 'logout', 'failed_login']
+        && data.status in ['success', 'failed']
+        && data.deviceSummary is string && data.deviceSummary.size() <= 180
+        && data.timestamp is timestamp
+        && isOptionalString(data, 'reason', 200);
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{adminId} — Existence-only table (client writes denied)
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Private PII isolated strictly to owner or admin
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && request.auth.uid == userId
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'client'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName',
+              'phone',
+              'studioSpecialty',
+              'studioCity',
+              'studioBio',
+              'experienceYears',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /publicPhotographers/{photographerId} — Non-PII public studio roster
+    // -------------------------------------------------------------------------
+    match /publicPhotographers/{photographerId} {
+      allow get: if isValidId(photographerId);
+      allow list: if resource.data.experienceYears >= 0;
+
+      allow create: if isVerified()
+        && isValidId(photographerId)
+        && isValidPublicPhotographer(incoming(), photographerId)
+        && (isAdmin() || request.auth.uid == photographerId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(photographerId)
+        && isValidPublicPhotographer(incoming(), photographerId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == photographerId
+            && incoming().completedShoots == existing().completedShoots
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName',
+              'studioSpecialty',
+              'studioCity',
+              'studioBio',
+              'experienceYears',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(photographerId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /bookings/{bookingId} — Client ownership, assigned photographer & admin
+    // -------------------------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isVerified() && (
+        isAdmin()
+        || existing().ownerId == request.auth.uid
+        || isAssignedPhotographer(existing())
+      );
+
+      allow list: if isVerified() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || isAssignedPhotographer(resource.data)
+      );
+
+      allow create: if isVerified()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().status == 'Pending'
+        && incoming().paymentStatus == 'Unpaid'
+        && !('payment' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().userEmail == existing().userEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin full state correction / management override
+          isAdmin()
+          || (
+            // Non-admin terminal state lock
+            !(existing().status in ['Completed', 'Cancelled'])
+            && (
+              // Action 1: Owner cancels their own booking
+              (
+                existing().ownerId == request.auth.uid
+                && incoming().status == 'Cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+              ||
+              // Action 2: Owner applies or removes a coupon before payment is verified
+              (
+                existing().ownerId == request.auth.uid
+                && (existing().paymentStatus == 'Unpaid' || hasRejectedPayment(existing()))
+                && (!('originalPriceUsd' in incoming()) || incoming().priceUsd >= incoming().originalPriceUsd * 0.5)
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'originalPriceUsd',
+                  'couponCode',
+                  'couponLabel',
+                  'discountAmountUsd',
+                  'priceUsd',
+                  'updatedAt'
+                ])
+              )
+              ||
+              // Action 3: Owner submits payment (exact booking amount match required)
+              (
+                existing().ownerId == request.auth.uid
+                && (existing().paymentStatus == 'Unpaid' || hasRejectedPayment(existing()))
+                && incoming().paymentStatus == 'Paid'
+                && ('payment' in incoming())
+                && incoming().payment.verificationStatus == 'Pending Verification'
+                && incoming().payment.amountUsd == existing().priceUsd
+                && incoming().payment.amountInr == incoming().payment.expectedAmountInr
+                && incoming().payment.expectedAmountInr >= (existing().priceUsd * 92.5 - 2)
+                && incoming().payment.expectedAmountInr <= (existing().priceUsd * 92.5 + 2)
+                && incoming().payment.paidAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'paymentStatus',
+                  'payment',
+                  'updatedAt'
+                ])
+              )
+              ||
+              // Action 4: Assigned photographer updates booking status
+              (
+                isAssignedPhotographer(existing())
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+              ||
+              // Action 5: Assigned photographer verifies or rejects submitted payment
+              (
+                isAssignedPhotographer(existing())
+                && existing().paymentStatus == 'Paid'
+                && ('payment' in existing())
+                && ('payment' in incoming())
+                && incoming().payment.transactionRef == existing().payment.transactionRef
+                && incoming().payment.method == existing().payment.method
+                && incoming().payment.paidAt == existing().payment.paidAt
+                && incoming().payment.amountInr == existing().payment.amountInr
+                && incoming().payment.expectedAmountInr == existing().payment.expectedAmountInr
+                && incoming().payment.verificationStatus in ['Verified', 'Rejected']
+                && incoming().payment.verifiedById == request.auth.uid
+                && incoming().payment.verifiedAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status',
+                  'payment',
+                  'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(bookingId) && isVerified() && (
+        isAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // /photos/{photoId} — Metadata only (no base64 blobs)
+    // -------------------------------------------------------------------------
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId) && isVerified() && (
+        isAdmin() || existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isVerified() && (
+        isAdmin() || resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isVerified()
+        && isValidId(photoId)
+        && isValidPhotoMetadata(incoming(), photoId)
+        && (isAdmin() || incoming().ownerId == request.auth.uid)
+        && incoming().uploadedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(photoId)
+        && isValidPhotoMetadata(incoming(), photoId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().storageKey == existing().storageKey
+        && incoming().uploadedAt == existing().uploadedAt
+        && (isAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'eventTitle', 'category', 'cameraNote']);
+
+      allow delete: if isValidId(photoId) && isVerified() && (
+        isAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // /loginHistory/{eventId} — Restricted strictly to verified admin for read/list/delete
+    // -------------------------------------------------------------------------
+    match /loginHistory/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(eventId)
+        && isValidLoginHistory(incoming(), eventId)
+        && incoming().userId == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().timestamp == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+  }
+}

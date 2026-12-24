@@ -49,6 +49,21 @@ interface PhotographerDashboardViewProps {
     portal?: PortalType;
   }) => Promise<{ deletedCount: number; fromDate: string; toDate: string }>;
   onProfileUpdated: (user: PublicUser) => void;
+  onSaveStudioProfile?: (payload: {
+    studioSpecialty: string;
+    studioCity: string;
+    studioBio: string;
+    experienceYears: number;
+  }) => Promise<PublicUser>;
+  onUpdateStudioBookingStatus?: (
+    bookingId: string,
+    nextStatus: BookingRecord['status']
+  ) => Promise<void>;
+  onVerifyStudioPayment?: (
+    booking: BookingRecord,
+    decision: 'verify' | 'reject',
+    note: string
+  ) => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -94,6 +109,9 @@ export function PhotographerDashboardView({
   onRefreshHistory,
   onDeleteHistoryByDate,
   onProfileUpdated,
+  onSaveStudioProfile,
+  onUpdateStudioBookingStatus,
+  onVerifyStudioPayment,
   onSignOut,
 }: PhotographerDashboardViewProps) {
   const [activeTab, setActiveTab] = useState<StudioTab>('overview');
@@ -181,13 +199,16 @@ export function PhotographerDashboardView({
     setStatusError('');
     setSavingProfile(true);
     try {
-      const res = await api.updateStudioProfile(token, {
+      const payload = {
         studioSpecialty,
         studioCity,
         studioBio,
         experienceYears,
-      });
-      onProfileUpdated(res.user);
+      };
+      const updatedUser = onSaveStudioProfile
+        ? await onSaveStudioProfile(payload)
+        : (await api.updateStudioProfile(token, payload)).user;
+      onProfileUpdated(updatedUser);
       setStatusMessage('Public photographer profile updated. Clients now see these details when booking.');
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Unable to save studio profile.');
@@ -219,7 +240,11 @@ export function PhotographerDashboardView({
     setStatusMessage('');
     setStatusError('');
     try {
-      await api.studioUpdateBookingStatus(token, bookingId, nextStatus);
+      if (onUpdateStudioBookingStatus) {
+        await onUpdateStudioBookingStatus(bookingId, nextStatus);
+      } else {
+        await api.studioUpdateBookingStatus(token, bookingId, nextStatus);
+      }
       await onRefresh();
       setStatusMessage(`Updated booking status to ${nextStatus}.`);
     } catch (err) {
@@ -233,7 +258,12 @@ export function PhotographerDashboardView({
     setVerifyingBookingId(bookingId);
     try {
       const note = (verifyNotes[bookingId] || '').trim();
-      await api.studioVerifyPayment(token, bookingId, { decision, note });
+      const target = bookings.find((b) => b.id === bookingId);
+      if (onVerifyStudioPayment && target) {
+        await onVerifyStudioPayment(target, decision, note);
+      } else {
+        await api.studioVerifyPayment(token, bookingId, { decision, note });
+      }
       setVerifyNotes((prev) => {
         const next = { ...prev };
         delete next[bookingId];

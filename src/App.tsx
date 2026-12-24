@@ -7,7 +7,26 @@ import { useCallback, useEffect, useState } from 'react';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import type { ThemeMode } from './components/ThemeToggle';
+import { useFirebase } from './context/FirebaseProvider';
 import { api } from './lib/api';
+import { auth } from './lib/firebase';
+import {
+  buildFirestoreStudioOverview,
+  createFirestoreBooking,
+  deleteFirestoreBooking,
+  deleteFirestoreLoginHistoryByDate,
+  isFirebaseAdminUser,
+  listFirestoreClientBookings,
+  listFirestoreLoginHistory,
+  listFirestorePhotographers,
+  listFirestorePhotos,
+  payFirestoreBooking,
+  recordFirestoreLoginEvent,
+  updateFirestoreBookingCoupon,
+  updateFirestoreBookingStatus,
+  updateFirestorePhotographerProfile,
+  verifyFirestoreBookingPayment,
+} from './lib/firestoreStore';
 import { AuthView } from './views/AuthView';
 import { BookingView } from './views/BookingView';
 import { ConfirmationView } from './views/ConfirmationView';
@@ -73,8 +92,10 @@ export default function App() {
   const [selectedPhotographerId, setSelectedPhotographerId] = useState<string>('auto');
 
   // Auth session stored strictly in React memory (never localStorage/sessionStorage)
+  const { signOutFirebase } = useFirebase();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [authSource, setAuthSource] = useState<'express' | 'firebase'>('express');
   const [requestedPortal, setRequestedPortal] = useState<PortalType | null>(null);
   const [authContextMessage, setAuthContextMessage] = useState<string>('');
   const [postAuthRoute, setPostAuthRoute] = useState<AppRoute | null>(null);
@@ -99,10 +120,17 @@ export default function App() {
   }, [theme]);
 
   const loadPhotographers = useCallback(() => {
-    api
-      .getPhotographers()
-      .then((res) => setPhotographers(res.photographers))
-      .catch(() => setPhotographers([]));
+    Promise.all([
+      api.getPhotographers().then((res) => res.photographers).catch(() => []),
+      listFirestorePhotographers().catch(() => []),
+    ]).then(([roster, cloudPhotographers]) => {
+      const seen = new Set(roster.map((p) => p.id));
+      const merged = [
+        ...roster,
+        ...cloudPhotographers.filter((p) => !seen.has(p.id)),
+      ];
+      setPhotographers(merged);
+    });
   }, []);
 
   useEffect(() => {
@@ -121,78 +149,132 @@ export default function App() {
     loadPhotographers();
   }, [loadPhotographers]);
 
-  const loadClientHistory = useCallback(async (activeToken: string) => {
+  const loadClientHistory = useCallback(async (activeToken: string, source: 'express' | 'firebase' = authSource) => {
     setHistoryLoading(true);
     try {
-      const res = await api.getLoginHistory(activeToken, { limit: 500 });
-      setLoginHistory(res.history);
+      if (source === 'firebase') {
+        const hist = await listFirestoreLoginHistory();
+        setLoginHistory(hist);
+      } else {
+        const res = await api.getLoginHistory(activeToken, { limit: 500 });
+        setLoginHistory(res.history);
+      }
     } catch {
       // Keep existing list on transient error
     } finally {
       setHistoryLoading(false);
     }
-  }, []);
+  }, [authSource]);
 
-  const loadStudioHistory = useCallback(async (activeToken: string) => {
+  const loadStudioHistory = useCallback(async (activeToken: string, source: 'express' | 'firebase' = authSource) => {
     setHistoryLoading(true);
     try {
-      const res = await api.getStudioLoginHistory(activeToken, { limit: 500 });
-      setStudioLoginHistory(res.history);
+      if (source === 'firebase') {
+        const hist = await listFirestoreLoginHistory();
+        setStudioLoginHistory(hist);
+      } else {
+        const res = await api.getStudioLoginHistory(activeToken, { limit: 500 });
+        setStudioLoginHistory(res.history);
+      }
     } catch {
       // Keep existing list on transient error
     } finally {
       setHistoryLoading(false);
     }
-  }, []);
+  }, [authSource]);
 
-  const loadClientWorkspace = useCallback(async (activeToken: string, canAccessHistory = false) => {
-    setWorkspaceLoading(true);
-    try {
-      const [bkgRes, phoRes, histRes] = await Promise.all([
-        api.listBookings(activeToken),
-        api.listPhotos(activeToken),
-        canAccessHistory
-          ? api.getLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
-          : Promise.resolve({ history: [] }),
-      ]);
-      setBookings(bkgRes.bookings);
-      setPhotos(phoRes.photos);
-      setLoginHistory(histRes.history);
-    } catch {
-      // Errors surfaced inline within dashboard actions
-    } finally {
-      setWorkspaceLoading(false);
-    }
-  }, []);
+  const loadClientWorkspace = useCallback(
+    async (
+      activeToken: string,
+      canAccessHistory = false,
+      source: 'express' | 'firebase' = authSource
+    ) => {
+      setWorkspaceLoading(true);
+      try {
+        if (source === 'firebase' && auth.currentUser) {
+          const uid = auth.currentUser.uid;
+          const [bkgList, phoList, histList] = await Promise.all([
+            listFirestoreClientBookings(uid),
+            listFirestorePhotos(uid).catch(() => []),
+            canAccessHistory && isFirebaseAdminUser(auth.currentUser)
+              ? listFirestoreLoginHistory().catch(() => [])
+              : Promise.resolve([]),
+          ]);
+          setBookings(bkgList);
+          setPhotos(phoList);
+          setLoginHistory(histList);
+        } else {
+          const [bkgRes, phoRes, histRes] = await Promise.all([
+            api.listBookings(activeToken),
+            api.listPhotos(activeToken),
+            canAccessHistory
+              ? api.getLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
+              : Promise.resolve({ history: [] }),
+          ]);
+          setBookings(bkgRes.bookings);
+          setPhotos(phoRes.photos);
+          setLoginHistory(histRes.history);
+        }
+      } catch {
+        // Errors surfaced inline within dashboard actions
+      } finally {
+        setWorkspaceLoading(false);
+      }
+    },
+    [authSource]
+  );
 
-  const loadStudioWorkspace = useCallback(async (activeToken: string, canAccessHistory = false) => {
-    setWorkspaceLoading(true);
-    try {
-      const [studioRes, histRes] = await Promise.all([
-        api.getStudioOverview(activeToken),
-        canAccessHistory
-          ? api.getStudioLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
-          : Promise.resolve({ history: [] }),
-      ]);
-      setStudio(studioRes);
-      setStudioLoginHistory(histRes.history);
-    } catch {
-      // Errors surfaced inline within studio actions
-    } finally {
-      setWorkspaceLoading(false);
-    }
-  }, []);
+  const loadStudioWorkspace = useCallback(
+    async (
+      activeToken: string,
+      canAccessHistory = false,
+      source: 'express' | 'firebase' = authSource
+    ) => {
+      setWorkspaceLoading(true);
+      try {
+        if (source === 'firebase' && auth.currentUser) {
+          const [studioRes, histList] = await Promise.all([
+            buildFirestoreStudioOverview(auth.currentUser),
+            canAccessHistory && isFirebaseAdminUser(auth.currentUser)
+              ? listFirestoreLoginHistory().catch(() => [])
+              : Promise.resolve([]),
+          ]);
+          setStudio(studioRes);
+          setStudioLoginHistory(histList);
+        } else {
+          const [studioRes, histRes] = await Promise.all([
+            api.getStudioOverview(activeToken),
+            canAccessHistory
+              ? api.getStudioLoginHistory(activeToken, { limit: 500 }).catch(() => ({ history: [] }))
+              : Promise.resolve({ history: [] }),
+          ]);
+          setStudio(studioRes);
+          setStudioLoginHistory(histRes.history);
+        }
+      } catch {
+        // Errors surfaced inline within studio actions
+      } finally {
+        setWorkspaceLoading(false);
+      }
+    },
+    [authSource]
+  );
 
   const handleDeleteClientHistory = useCallback(
     async (payload: { fromDate: string; toDate: string; portal?: PortalType }) => {
       if (!token) {
         throw new Error('Authentication required.');
       }
+      if (authSource === 'firebase') {
+        const res = await deleteFirestoreLoginHistoryByDate(payload);
+        await loadClientHistory(token, 'firebase');
+        return res;
+      }
       const res = await api.deleteLoginHistory(token, payload);
-      await loadClientHistory(token);
+      await loadClientHistory(token, 'express');
       return res;
     },
-    [token, loadClientHistory]
+    [token, authSource, loadClientHistory]
   );
 
   const handleDeleteStudioHistory = useCallback(
@@ -200,11 +282,16 @@ export default function App() {
       if (!token) {
         throw new Error('Authentication required.');
       }
+      if (authSource === 'firebase') {
+        const res = await deleteFirestoreLoginHistoryByDate(payload);
+        await loadStudioHistory(token, 'firebase');
+        return res;
+      }
       const res = await api.deleteStudioLoginHistory(token, payload);
-      await loadStudioHistory(token);
+      await loadStudioHistory(token, 'express');
       return res;
     },
-    [token, loadStudioHistory]
+    [token, authSource, loadStudioHistory]
   );
 
   const openPortal = (portal: PortalType) => {
@@ -273,7 +360,11 @@ export default function App() {
     navigate('book');
   };
 
-  const handleAuthenticated = async (nextUser: PublicUser, nextToken: string) => {
+  const handleAuthenticated = async (
+    nextUser: PublicUser,
+    nextToken: string,
+    source: 'express' | 'firebase' = 'express'
+  ) => {
     const canAccessHistory = Boolean(nextUser.canManageLoginHistory);
     const nextRoute: AppRoute =
       nextUser.role === 'photographer'
@@ -282,6 +373,7 @@ export default function App() {
           ? 'book'
           : 'dashboard';
 
+    setAuthSource(source);
     setUser(nextUser);
     setToken(nextToken);
     setAuthContextMessage('');
@@ -295,15 +387,23 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     if (nextUser.role === 'photographer') {
-      void loadStudioWorkspace(nextToken, canAccessHistory);
+      void loadStudioWorkspace(nextToken, canAccessHistory, source);
       loadPhotographers();
     } else {
-      void loadClientWorkspace(nextToken, canAccessHistory);
+      void loadClientWorkspace(nextToken, canAccessHistory, source);
     }
   };
 
   const handleSignOut = async () => {
-    await api.logout(token);
+    if (authSource === 'firebase') {
+      if (auth.currentUser && user) {
+        void recordFirestoreLoginEvent(auth.currentUser, user.role, 'logout');
+      }
+      await signOutFirebase().catch(() => {});
+    } else {
+      await api.logout(token);
+    }
+    setAuthSource('express');
     setUser(null);
     setToken(null);
     setRequestedPortal(null);
@@ -409,6 +509,16 @@ export default function App() {
               setRoute('auth');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onCreateBooking={
+              authSource === 'firebase'
+                ? async (pkg, payload) => {
+                    if (!auth.currentUser) {
+                      throw new Error('Please sign in again to save your booking.');
+                    }
+                    return createFirestoreBooking(auth.currentUser, pkg, payload);
+                  }
+                : undefined
+            }
             onBooked={handleBooked}
           />
         )}
@@ -418,6 +528,26 @@ export default function App() {
             booking={confirmedBooking}
             token={token}
             merchantUpiId={merchantUpiId}
+            onApplyCoupon={
+              authSource === 'firebase'
+                ? async (booking, code) => {
+                    if (!code) {
+                      return updateFirestoreBookingCoupon(booking, null);
+                    }
+                    const validated = await api.validateCoupon({
+                      code,
+                      packageId: booking.packageId,
+                      durationHours: booking.durationHours,
+                    });
+                    return updateFirestoreBookingCoupon(booking, validated.coupon);
+                  }
+                : undefined
+            }
+            onPayBooking={
+              authSource === 'firebase'
+                ? async (booking, payload) => payFirestoreBooking(booking, payload)
+                : undefined
+            }
             onBookingUpdated={(updated) => {
               setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
               setConfirmedBooking(updated);
@@ -476,6 +606,19 @@ export default function App() {
             onPhotoDeleted={handlePhotoDeleted}
             onBookingUpdated={handleBookingUpdated}
             onBookingDeleted={handleBookingDeleted}
+            onUpdateBookingStatusApi={
+              authSource === 'firebase'
+                ? async (booking, status) => {
+                    await updateFirestoreBookingStatus(booking.id, status);
+                    return { ...booking, status, updatedAt: new Date().toISOString() };
+                  }
+                : undefined
+            }
+            onDeleteBookingApi={
+              authSource === 'firebase'
+                ? async (bookingId) => deleteFirestoreBooking(bookingId)
+                : undefined
+            }
             onPayBooking={handleOpenPayment}
           />
         )}
@@ -488,13 +631,39 @@ export default function App() {
             loginHistory={studioLoginHistory}
             historyLoading={historyLoading}
             loading={workspaceLoading}
-            onRefresh={() => loadStudioWorkspace(token, Boolean(user.canManageLoginHistory))}
-            onRefreshHistory={() => void loadStudioHistory(token)}
+            onRefresh={() => loadStudioWorkspace(token, Boolean(user.canManageLoginHistory), authSource)}
+            onRefreshHistory={() => void loadStudioHistory(token, authSource)}
             onDeleteHistoryByDate={handleDeleteStudioHistory}
             onProfileUpdated={(updatedUser) => {
               setUser(updatedUser);
               loadPhotographers();
             }}
+            onSaveStudioProfile={
+              authSource === 'firebase'
+                ? async (payload) => {
+                    if (!auth.currentUser) {
+                      throw new Error('Please sign in again to save your profile.');
+                    }
+                    await updateFirestorePhotographerProfile(auth.currentUser, payload);
+                    return { ...user, ...payload };
+                  }
+                : undefined
+            }
+            onUpdateStudioBookingStatus={
+              authSource === 'firebase'
+                ? async (bookingId, nextStatus) => updateFirestoreBookingStatus(bookingId, nextStatus)
+                : undefined
+            }
+            onVerifyStudioPayment={
+              authSource === 'firebase'
+                ? async (booking, decision, note) => {
+                    if (!auth.currentUser) {
+                      throw new Error('Please sign in again to verify payments.');
+                    }
+                    await verifyFirestoreBookingPayment(auth.currentUser, booking, decision, note);
+                  }
+                : undefined
+            }
             onSignOut={handleSignOut}
           />
         )}

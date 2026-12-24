@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile containing PII, strictly accessible only by owner or verified admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["client", "photographer"] },
+        "studioSpecialty": { "type": "string", "maxLength": 100 },
+        "studioCity": { "type": "string", "maxLength": 100 },
+        "studioBio": { "type": "string", "maxLength": 240 },
+        "experienceYears": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "PublicPhotographer": {
+      "title": "Public Photographer Profile",
+      "description": "Non-PII studio photographer directory card visible to clients during booking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "studioSpecialty": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "studioCity": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "studioBio": { "type": "string", "maxLength": 240 },
+        "experienceYears": { "type": "number" },
+        "completedShoots": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "studioSpecialty", "studioCity", "experienceYears", "completedShoots", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "Booking Payment Record",
+      "description": "Masked payment summary and verification state attached to a booking (no raw card numbers or CVV).",
+      "type": "object",
+      "properties": {
+        "transactionRef": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "method": { "type": "string", "enum": ["upi", "upi_qr", "credit_card", "debit_card", "net_banking"] },
+        "methodLabel": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amountUsd": { "type": "number" },
+        "amountInr": { "type": "number" },
+        "expectedAmountInr": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "status": { "type": "string", "enum": ["Paid"] },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "mode": { "type": "string", "enum": ["demo-checkout"] },
+        "verificationStatus": { "type": "string", "enum": ["Pending Verification", "Verified", "Rejected"] },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "verifiedById": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "verificationNote": { "type": "string", "maxLength": 240 }
+      },
+      "required": [
+        "transactionRef",
+        "method",
+        "methodLabel",
+        "summary",
+        "amountUsd",
+        "amountInr",
+        "expectedAmountInr",
+        "currency",
+        "status",
+        "paidAt",
+        "mode",
+        "verificationStatus"
+      ]
+    },
+    "Booking": {
+      "title": "Photography Booking",
+      "description": "Client session reservation with optional coupon, assigned photographer, and payment verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 180 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "serviceCategory": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "packageId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "packageName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "originalPriceUsd": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 32 },
+        "couponLabel": { "type": "string", "maxLength": 80 },
+        "discountAmountUsd": { "type": "number" },
+        "priceUsd": { "type": "number" },
+        "eventTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "eventDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "eventTime": { "type": "string", "minLength": 5, "maxLength": 16 },
+        "durationHours": { "type": "number" },
+        "isCustomDuration": { "type": "boolean" },
+        "photographerId": { "type": "string", "maxLength": 128 },
+        "photographerName": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "guestCount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Completed", "Cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Paid", "Refunded"] },
+        "payment": { "$ref": "#/entities/PaymentRecord" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "referenceCode",
+        "ownerId",
+        "userEmail",
+        "userName",
+        "serviceCategory",
+        "packageId",
+        "packageName",
+        "priceUsd",
+        "eventTitle",
+        "eventDate",
+        "eventTime",
+        "location",
+        "guestCount",
+        "notes",
+        "status",
+        "paymentStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhotoMetadata": {
+      "title": "Photo Metadata Record",
+      "description": "Metadata for private gallery photographs without embedded binary or base64 data.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "eventTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "captureDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "originalFilename": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contentType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"] },
+        "sizeBytes": { "type": "number" },
+        "cameraNote": { "type": "string", "maxLength": 200 },
+        "deliveredBy": { "type": "string", "maxLength": 120 },
+        "storageKey": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "eventTitle",
+        "category",
+        "captureDate",
+        "originalFilename",
+        "contentType",
+        "sizeBytes",
+        "storageKey",
+        "uploadedAt"
+      ]
+    },
+    "LoginHistoryEvent": {
+      "title": "Login History Event",
+      "description": "Audit log of authentication events. Readable and deletable exclusively by verified studio admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 180 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "portal": { "type": "string", "enum": ["client", "photographer"] },
+        "method": { "type": "string", "enum": ["password", "google", "facebook", "github"] },
+        "eventType": { "type": "string", "enum": ["login", "register", "oauth", "portal_switch", "logout", "failed_login"] },
+        "status": { "type": "string", "enum": ["success", "failed"] },
+        "deviceSummary": { "type": "string", "maxLength": 180 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "reason": { "type": "string", "maxLength": 200 }
+      },
+      "required": [
+        "id",
+        "userId",
+        "email",
+        "fullName",
+        "portal",
+        "method",
+        "eventType",
+        "status",
+        "deviceSummary",
+        "timestamp"
+      ]
+    },
+    "AdminMarker": {
+      "title": "Admin Marker",
+      "description": "Server-managed existence document marking elevated admin UIDs.",
+      "type": "object",
+      "properties": {
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grantedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Existence-based admin lookup table (client writes denied)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles with PII, restricted to owner or admin."
+    },
+    "/publicPhotographers/{photographerId}": {
+      "schema": { "$ref": "#/entities/PublicPhotographer" },
+      "description": "Safe public photographer roster displayed during booking."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Client session bookings with coupons and payment verification."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoMetadata" },
+      "description": "Metadata references for client gallery photos (no base64 blobs)."
+    },
+    "/loginHistory/{eventId}": {
+      "schema": { "$ref": "#/entities/LoginHistoryEvent" },
+      "description": "Authentication audit history; read/list/delete restricted to verified admin."
+    }
+  }
+}
