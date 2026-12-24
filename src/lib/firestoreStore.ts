@@ -809,6 +809,10 @@ export async function listFirestorePhotos(uid: string): Promise<PhotoItem[]> {
       return {
         id: String(data.id || d.id),
         userId: String(data.ownerId || ''),
+        ...(data.bookingId ? { bookingId: String(data.bookingId) } : {}),
+        ...(data.bookingReferenceCode
+          ? { bookingReferenceCode: String(data.bookingReferenceCode) }
+          : {}),
         title: String(data.title || 'Photo'),
         eventTitle: String(data.eventTitle || 'Gallery'),
         category: String(data.category || 'Portraits'),
@@ -820,6 +824,10 @@ export async function listFirestorePhotos(uid: string): Promise<PhotoItem[]> {
         s3Key: String(data.storageKey || ''),
         cameraNote: String(data.cameraNote || ''),
         ...(data.deliveredBy ? { deliveredBy: String(data.deliveredBy) } : {}),
+        ...(data.deliveredAt ? { deliveredAt: timestampToIso(data.deliveredAt) } : {}),
+        ...(data.source === 'photographer' || data.source === 'client'
+          ? { source: data.source }
+          : {}),
         uploadedAt: timestampToIso(data.uploadedAt),
         signedUrl: '',
         downloadUrl: '',

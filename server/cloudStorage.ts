@@ -910,13 +910,17 @@ export async function dbListPhotosByUser(userId: string): Promise<PhotoRecord[]>
       );
     });
     const items = (res.Items as PhotoRecord[] | undefined) ?? [];
-    return items.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    return items.sort((a, b) =>
+      (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt)
+    );
   }
 
   const db = readLocalDb();
   return db.photos
     .filter((p) => p.userId === userId)
-    .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    .sort((a, b) =>
+      (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt)
+    );
 }
 
 export async function dbGetPhotoById(photoId: string): Promise<PhotoRecord | null> {
@@ -1073,12 +1077,14 @@ export async function dbListAllPhotos(): Promise<PhotoRecord[]> {
       })
     );
     return ((res.Items as PhotoRecord[] | undefined) ?? []).sort((a, b) =>
-      b.uploadedAt.localeCompare(a.uploadedAt)
+      (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt)
     );
   }
 
   const db = readLocalDb();
-  return [...db.photos].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+  return [...db.photos].sort((a, b) =>
+    (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt)
+  );
 }
 
 export async function getUserCloudCounts(userId: string) {

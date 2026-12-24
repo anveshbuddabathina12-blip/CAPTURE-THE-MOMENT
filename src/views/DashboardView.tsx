@@ -4,6 +4,7 @@ import {
   Download,
   ImagePlus,
   LogOut,
+  RefreshCw,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -51,12 +52,15 @@ interface DashboardViewProps {
   ) => Promise<BookingRecord>;
   onDeleteBookingApi?: (bookingId: string) => Promise<void>;
   onPayBooking: (booking: BookingRecord) => void;
+  onRefreshGallery?: () => void;
+  gallerySyncing?: boolean;
+  lastSyncedAt?: string | null;
 }
 
 const TABS: { id: DashboardTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'bookings', label: 'My Bookings' },
-  { id: 'gallery', label: 'Photo Gallery' },
+  { id: 'gallery', label: 'My Photos' },
   { id: 'history', label: 'Login History' },
 ];
 
@@ -83,10 +87,15 @@ export function DashboardView({
   onUpdateBookingStatusApi,
   onDeleteBookingApi,
   onPayBooking,
+  onRefreshGallery,
+  gallerySyncing = false,
+  lastSyncedAt = null,
 }: DashboardViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [eventFilter, setEventFilter] = useState('All');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'photographer' | 'client'>('all');
+  const [bookingFilter, setBookingFilter] = useState('All');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title'>('newest');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [actionMessage, setActionMessage] = useState<string>('');
@@ -105,6 +114,24 @@ export function DashboardView({
     [photos]
   );
 
+  const isDeliveredPhoto = (photo: PhotoItem) =>
+    photo.source === 'photographer' || Boolean(photo.deliveredBy);
+
+  const deliveredPhotos = useMemo(
+    () => photos.filter((p) => isDeliveredPhoto(p)),
+    [photos]
+  );
+
+  const photoCountByBooking = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of photos) {
+      if (p.bookingId) {
+        counts.set(p.bookingId, (counts.get(p.bookingId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [photos]);
+
   const upcomingBooking = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     return bookings
@@ -122,9 +149,25 @@ export function DashboardView({
     [photos]
   );
 
+  const linkedBookingOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const b of bookings) {
+      seen.set(b.id, `${b.referenceCode} · ${b.eventTitle}`);
+    }
+    for (const p of photos) {
+      if (p.bookingId && !seen.has(p.bookingId)) {
+        seen.set(p.bookingId, p.bookingReferenceCode || p.eventTitle);
+      }
+    }
+    return Array.from(seen.entries()).map(([id, label]) => ({ id, label }));
+  }, [bookings, photos]);
+
   const filteredPhotos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = photos.filter((photo) => {
+      if (sourceFilter === 'photographer' && !isDeliveredPhoto(photo)) return false;
+      if (sourceFilter === 'client' && isDeliveredPhoto(photo)) return false;
+      if (bookingFilter !== 'All' && photo.bookingId !== bookingFilter) return false;
       if (categoryFilter !== 'All' && photo.category !== categoryFilter) return false;
       if (eventFilter !== 'All' && photo.eventTitle !== eventFilter) return false;
       if (
@@ -132,7 +175,9 @@ export function DashboardView({
         !photo.title.toLowerCase().includes(q) &&
         !photo.eventTitle.toLowerCase().includes(q) &&
         !photo.category.toLowerCase().includes(q) &&
-        !photo.captureDate.includes(q)
+        !photo.captureDate.includes(q) &&
+        !(photo.bookingReferenceCode || '').toLowerCase().includes(q) &&
+        !(photo.deliveredBy || '').toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -142,20 +187,40 @@ export function DashboardView({
     return [...list].sort((a, b) => {
       if (sortBy === 'oldest') return a.captureDate.localeCompare(b.captureDate);
       if (sortBy === 'title') return a.title.localeCompare(b.title);
-      return b.uploadedAt.localeCompare(a.uploadedAt);
+      return (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt);
     });
-  }, [photos, searchQuery, categoryFilter, eventFilter, sortBy]);
+  }, [photos, sourceFilter, bookingFilter, searchQuery, categoryFilter, eventFilter, sortBy]);
 
-  const slides: LightboxSlide[] = filteredPhotos.map((p) => ({
-    id: p.id,
-    title: p.title,
-    subtitle: `${p.eventTitle} · ${p.category} · ${formatReadableDate(p.captureDate)}`,
-    src: p.signedUrl,
-    metaLine: [formatBytes(p.sizeBytes), p.contentType, p.cameraNote].filter(Boolean).join(' · '),
-    downloadUrl: p.downloadUrl,
-    expiresAt: p.expiresAt,
-    canManage: true,
-  }));
+  const slides: LightboxSlide[] = filteredPhotos.map((p) => {
+    const delivered = isDeliveredPhoto(p);
+    const deliveredWhen = p.deliveredAt || p.uploadedAt;
+    return {
+      id: p.id,
+      title: p.title,
+      subtitle: [
+        p.eventTitle,
+        p.category,
+        formatReadableDate(p.captureDate),
+        p.bookingReferenceCode ? `Booking ${p.bookingReferenceCode}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      src: p.signedUrl,
+      metaLine: [
+        delivered
+          ? `Delivered by ${p.deliveredBy || 'Photographer'} on ${new Date(deliveredWhen).toLocaleString()}`
+          : `Uploaded ${new Date(p.uploadedAt).toLocaleString()}`,
+        formatBytes(p.sizeBytes),
+        p.contentType,
+        p.cameraNote,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      downloadUrl: p.downloadUrl,
+      expiresAt: p.expiresAt,
+      canManage: true,
+    };
+  });
 
   const handleRefreshLink = async (photoId: string) => {
     setActionError('');
@@ -276,6 +341,11 @@ export function DashboardView({
             }`}
           >
             {tab.label}
+            {tab.id === 'gallery' && deliveredPhotos.length > 0 && (
+              <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-mono tabular-nums rounded-full bg-[#DBEAFE] dark:bg-[#1E3A8A]/70 text-[#1E40AF] dark:text-[#93C5FD]">
+                {deliveredPhotos.length}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -311,6 +381,11 @@ export function DashboardView({
                   <p className="font-mono text-3xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5] mt-1 tabular-nums">
                     {photos.length}
                   </p>
+                  {deliveredPhotos.length > 0 && (
+                    <p className="text-[11px] text-[#1D4ED8] dark:text-[#60A5FA] font-mono tabular-nums mt-0.5">
+                      {deliveredPhotos.length} delivered by photographer
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">Storage Used</p>
@@ -386,13 +461,13 @@ export function DashboardView({
                 {/* Recent photos */}
                 <div className="lg:col-span-7 border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">Recent Uploads</h2>
+                    <h2 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">Recent Photos</h2>
                     <button
                       type="button"
                       onClick={() => onChangeTab('gallery')}
                       className="text-xs text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                     >
-                      Open gallery
+                      Open My Photos
                     </button>
                   </div>
 
@@ -403,6 +478,8 @@ export function DashboardView({
                           key={photo.id}
                           type="button"
                           onClick={() => {
+                            setSourceFilter('all');
+                            setBookingFilter('All');
                             setCategoryFilter('All');
                             setEventFilter('All');
                             setSearchQuery('');
@@ -546,6 +623,22 @@ export function DashboardView({
                                 : 'Pay Now'}
                             </button>
                           )}
+                        {(photoCountByBooking.get(booking.id) ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSourceFilter('all');
+                              setCategoryFilter('All');
+                              setEventFilter('All');
+                              setSearchQuery('');
+                              setBookingFilter(booking.id);
+                              onChangeTab('gallery');
+                            }}
+                            className="px-3.5 py-2 text-xs font-medium text-[#1E40AF] dark:text-[#93C5FD] bg-[#EFF6FF] dark:bg-[#172554]/50 border border-[#BFDBFE] dark:border-[#1E40AF]/60 rounded-md hover:bg-[#DBEAFE] dark:hover:bg-[#1E3A8A]/60 transition-colors cursor-pointer"
+                          >
+                            View Photos ({photoCountByBooking.get(booking.id)})
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onInspectConfirmation(booking)}
@@ -578,68 +671,158 @@ export function DashboardView({
             </div>
           )}
 
-          {/* PHOTO GALLERY TAB */}
+          {/* MY PHOTOS TAB */}
           {effectiveTab === 'gallery' && (
             <div className="space-y-8">
-              <MultiPhotoUploader
-                token={token}
-                bookings={bookings}
-                onUploaded={onPhotosAdded}
-              />
-
-              {/* Filter & search toolbar */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-2">
-                <div className="relative flex-1 max-w-sm">
-                  <Search
-                    className="w-4 h-4 text-[#71717A] dark:text-[#8B8B96] absolute left-3 top-1/2 -translate-y-1/2"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search events, titles, or dates..."
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
-                  />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E4E4E7] dark:border-[#27272A] pb-5">
+                <div className="space-y-1">
+                  <h2 className="font-editorial text-2xl font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">
+                    My Photos
+                  </h2>
+                  <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                    Photos delivered by your photographer appear here automatically with delivery dates, booking references, previews, and downloads.
+                  </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <select
-                    aria-label="Filter by category"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
-                  >
-                    {uniqueCategories.map((c) => (
-                      <option key={c} value={c}>
-                        {c === 'All' ? 'All Categories' : c}
-                      </option>
-                    ))}
-                  </select>
+                <div className="flex items-center gap-3 shrink-0">
+                  {lastSyncedAt && (
+                    <span className="text-[11px] font-mono text-[#71717A] dark:text-[#8B8B96]">
+                      Synced {new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  )}
+                  {onRefreshGallery && (
+                    <button
+                      type="button"
+                      onClick={onRefreshGallery}
+                      disabled={gallerySyncing}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md hover:bg-[#F7F7F8] dark:hover:bg-[#23232A] bg-white dark:bg-[#1C1C21] disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${gallerySyncing ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      {gallerySyncing ? 'Syncing...' : 'Refresh'}
+                    </button>
+                  )}
+                </div>
+              </div>
 
-                  <select
-                    aria-label="Filter by event"
-                    value={eventFilter}
-                    onChange={(e) => setEventFilter(e.target.value)}
-                    className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
+              {deliveredPhotos.length > 0 && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#EFF6FF] dark:bg-[#172554]/40 border border-[#BFDBFE] dark:border-[#1E40AF]/60 rounded-xl px-4 py-3 text-xs">
+                  <p className="text-[#1E3A8A] dark:text-[#BFDBFE]">
+                    <span className="font-semibold">{deliveredPhotos.length}</span>{' '}
+                    {deliveredPhotos.length === 1 ? 'photo delivered' : 'photos delivered'} by your photographer
+                    {deliveredPhotos[0]?.deliveredAt || deliveredPhotos[0]?.uploadedAt
+                      ? ` · Latest: ${new Date(deliveredPhotos[0].deliveredAt || deliveredPhotos[0].uploadedAt).toLocaleDateString()}`
+                      : ''}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBookingFilter('All');
+                      setSourceFilter(sourceFilter === 'photographer' ? 'all' : 'photographer');
+                    }}
+                    className="font-medium text-[#1D4ED8] dark:text-[#93C5FD] underline underline-offset-2 text-left sm:text-right cursor-pointer"
                   >
-                    {uniqueEvents.map((ev) => (
-                      <option key={ev} value={ev}>
-                        {ev === 'All' ? 'All Events' : ev}
-                      </option>
-                    ))}
-                  </select>
+                    {sourceFilter === 'photographer' ? 'Show all photos' : 'Show delivered only'}
+                  </button>
+                </div>
+              )}
 
-                  <select
-                    aria-label="Sort photos"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'title')}
-                    className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
-                  >
-                    <option value="newest">Newest Uploaded</option>
-                    <option value="oldest">Oldest Date</option>
-                    <option value="title">Alphabetical</option>
-                  </select>
+              {/* Source selector & search toolbar */}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-lg w-fit max-w-full overflow-x-auto">
+                  {(
+                    [
+                      { id: 'all', label: `All Photos (${photos.length})` },
+                      { id: 'photographer', label: `Delivered by Photographer (${deliveredPhotos.length})` },
+                      { id: 'client', label: `My Uploads (${photos.length - deliveredPhotos.length})` },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSourceFilter(item.id)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        sourceFilter === item.id
+                          ? 'bg-white dark:bg-[#2E2E35] text-[#0D0D0F] dark:text-white shadow-xs'
+                          : 'text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="relative flex-1 max-w-sm">
+                    <Search
+                      className="w-4 h-4 text-[#71717A] dark:text-[#8B8B96] absolute left-3 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search events, booking ref, photographer..."
+                      className="w-full pl-9 pr-3 py-2 text-sm border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    {linkedBookingOptions.length > 0 && (
+                      <select
+                        aria-label="Filter by booking"
+                        value={bookingFilter}
+                        onChange={(e) => setBookingFilter(e.target.value)}
+                        className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
+                      >
+                        <option value="All">All Bookings</option>
+                        {linkedBookingOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <select
+                      aria-label="Filter by category"
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
+                    >
+                      {uniqueCategories.map((c) => (
+                        <option key={c} value={c}>
+                          {c === 'All' ? 'All Categories' : c}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Filter by event"
+                      value={eventFilter}
+                      onChange={(e) => setEventFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
+                    >
+                      {uniqueEvents.map((ev) => (
+                        <option key={ev} value={ev}>
+                          {ev === 'All' ? 'All Events' : ev}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Sort photos"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'title')}
+                      className="px-3 py-2 text-xs font-medium border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md bg-white dark:bg-[#141417]"
+                    >
+                      <option value="newest">Newest Delivered</option>
+                      <option value="oldest">Oldest Date</option>
+                      <option value="title">Alphabetical</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -647,72 +830,114 @@ export function DashboardView({
               {filteredPhotos.length === 0 ? (
                 <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-12 text-center space-y-2">
                   <p className="font-editorial text-2xl text-[#0D0D0F] dark:text-[#F4F4F5]">
-                    {photos.length === 0 ? 'Your personal gallery is ready' : 'No matching photos'}
+                    {photos.length === 0 ? 'Your My Photos gallery is ready' : 'No matching photos'}
                   </p>
                   <p className="text-sm text-[#52525B] dark:text-[#A1A1AA]">
                     {photos.length === 0
-                      ? 'Use the uploader above to store multiple images securely in your private gallery.'
-                      : 'Try clearing your search or category filter.'}
+                      ? 'Delivered photos from your photographer will appear here automatically. You can also upload your own below.'
+                      : 'Try clearing your search, booking, or source filter.'}
                   </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredPhotos.map((photo, idx) => (
-                    <article
-                      key={photo.id}
-                      className="group border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl overflow-hidden flex flex-col"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setLightboxIndex(idx)}
-                        className="aspect-[4/3] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1D4ED8]"
+                  {filteredPhotos.map((photo, idx) => {
+                    const delivered = isDeliveredPhoto(photo);
+                    const deliveredWhen = photo.deliveredAt || photo.uploadedAt;
+                    return (
+                      <article
+                        key={photo.id}
+                        className="group border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl overflow-hidden flex flex-col"
                       >
-                        <SmartImage
-                          src={photo.signedUrl}
-                          alt={photo.title}
-                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                        />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setLightboxIndex(idx)}
+                          className="aspect-[4/3] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1D4ED8]"
+                        >
+                          <SmartImage
+                            src={photo.signedUrl}
+                            alt={photo.title}
+                            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                          />
+                        </button>
 
-                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <h3 className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate capitalize">
-                            {photo.title}
-                          </h3>
-                          <p className="text-xs text-[#71717A] dark:text-[#8B8B96] truncate">
-                            {photo.eventTitle} · {photo.category} · {formatReadableDate(photo.captureDate)}
-                          </p>
-                          <p className="font-mono text-[11px] text-[#A1A1AA] dark:text-[#71717A] truncate">
-                            {formatBytes(photo.sizeBytes)}
-                            {photo.cameraNote ? ` · ${photo.cameraNote}` : ''}
-                            {photo.deliveredBy ? ` · Delivered by ${photo.deliveredBy}` : ''}
-                          </p>
-                        </div>
+                        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span
+                                className={
+                                  delivered
+                                    ? 'font-medium text-[#1D4ED8] dark:text-[#60A5FA] truncate'
+                                    : 'text-[#71717A] dark:text-[#8B8B96] truncate'
+                                }
+                              >
+                                {delivered
+                                  ? `Delivered by ${photo.deliveredBy || 'Photographer'}`
+                                  : 'My upload'}
+                              </span>
+                              {photo.bookingReferenceCode && (
+                                <span className="font-mono text-[#52525B] dark:text-[#A1A1AA] shrink-0">
+                                  {photo.bookingReferenceCode}
+                                </span>
+                              )}
+                            </div>
 
-                        <div className="pt-3 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-2">
-                          <a
-                            href={photo.downloadUrl}
-                            download={photo.originalFilename}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors"
-                          >
-                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                            Download
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePhoto(photo.id)}
-                            aria-label={`Delete ${photo.title}`}
-                            className="inline-flex items-center gap-1 text-xs text-[#71717A] dark:text-[#8B8B96] hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            Delete
-                          </button>
+                            <h3 className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate capitalize">
+                              {photo.title}
+                            </h3>
+                            <p className="text-xs text-[#71717A] dark:text-[#8B8B96] truncate">
+                              {photo.eventTitle} · {photo.category} · {formatReadableDate(photo.captureDate)}
+                            </p>
+                            <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] truncate">
+                              {delivered
+                                ? `Delivered ${new Date(deliveredWhen).toLocaleString()}`
+                                : `Uploaded ${new Date(photo.uploadedAt).toLocaleString()}`}
+                            </p>
+                            <p className="font-mono text-[11px] text-[#A1A1AA] dark:text-[#71717A] truncate">
+                              {formatBytes(photo.sizeBytes)}
+                              {photo.cameraNote ? ` · ${photo.cameraNote}` : ''}
+                            </p>
+                          </div>
+
+                          <div className="pt-3 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setLightboxIndex(idx)}
+                                className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0D0D0F] dark:hover:text-white transition-colors cursor-pointer"
+                              >
+                                Preview
+                              </button>
+                              <a
+                                href={photo.downloadUrl}
+                                download={photo.originalFilename}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D0D0F] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors"
+                              >
+                                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                                Download
+                              </a>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePhoto(photo.id)}
+                              aria-label={`Delete ${photo.title}`}
+                              className="inline-flex items-center gap-1 text-xs text-[#71717A] dark:text-[#8B8B96] hover:text-red-700 dark:hover:text-red-300 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              Delete
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </article>
-                  ))}
+                      </article>
+                    );
+                  })}
                 </div>
               )}
+
+              <MultiPhotoUploader
+                token={token}
+                bookings={bookings}
+                onUploaded={onPhotosAdded}
+              />
             </div>
           )}
 

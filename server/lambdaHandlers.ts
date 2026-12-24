@@ -1198,13 +1198,20 @@ export async function handlePayBooking(
   };
 }
 
+function normalizeImageMime(mime: string): string {
+  const lower = (mime || '').toLowerCase();
+  if (lower === 'image/jpg' || lower === 'image/pjpeg') return 'image/jpeg';
+  return lower;
+}
+
 // Validate image magic bytes to ensure uploaded files are real raster images
 function matchesImageMagicBytes(buf: Buffer, mime: string): boolean {
+  const normalized = normalizeImageMime(mime);
   if (buf.length < 12) return false;
-  if (mime === 'image/jpeg') {
+  if (normalized === 'image/jpeg') {
     return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
   }
-  if (mime === 'image/png') {
+  if (normalized === 'image/png') {
     return (
       buf[0] === 0x89 &&
       buf[1] === 0x50 &&
@@ -1216,10 +1223,10 @@ function matchesImageMagicBytes(buf: Buffer, mime: string): boolean {
       buf[7] === 0x0a
     );
   }
-  if (mime === 'image/gif') {
+  if (normalized === 'image/gif') {
     return buf.subarray(0, 4).toString('ascii') === 'GIF8';
   }
-  if (mime === 'image/webp') {
+  if (normalized === 'image/webp') {
     return (
       buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
       buf.subarray(8, 12).toString('ascii') === 'WEBP'
@@ -1237,6 +1244,7 @@ export async function handleUploadPhotos(
     category: string;
     captureDate: string;
     cameraNote?: string;
+    bookingId?: string;
   }
 ) {
   const ctx = createLambdaContext('capturing-moments-photo-upload');
@@ -1244,11 +1252,30 @@ export async function handleUploadPhotos(
     return { statusCode: 400, body: { error: 'Please select at least one image to upload.' }, ctx };
   }
 
-  const eventTitle = String(meta.eventTitle || '').trim().slice(0, 100) || 'Personal Collection';
-  const category = String(meta.category || '').trim().slice(0, 40) || 'Events';
+  let linkedBooking: BookingRecord | null = null;
+  const requestedBookingId = String(meta.bookingId || '').trim();
+  if (requestedBookingId) {
+    linkedBooking = await dbGetBookingById(requestedBookingId);
+    if (!linkedBooking || linkedBooking.userId !== user.id) {
+      return {
+        statusCode: 400,
+        body: { error: 'Selected booking could not be linked to your account.' },
+        ctx,
+      };
+    }
+  }
+
+  const eventTitle =
+    String(meta.eventTitle || '').trim().slice(0, 100) ||
+    linkedBooking?.eventTitle ||
+    'Personal Collection';
+  const category =
+    String(meta.category || '').trim().slice(0, 40) ||
+    linkedBooking?.serviceCategory ||
+    'Events';
   const captureDate = /^\d{4}-\d{2}-\d{2}$/.test(meta.captureDate || '')
     ? meta.captureDate
-    : new Date().toISOString().slice(0, 10);
+    : linkedBooking?.eventDate || new Date().toISOString().slice(0, 10);
   const cameraNote = String(meta.cameraNote || '').trim().slice(0, 140);
 
   const categorySlug = sanitizePathSegment(category, 'events');
@@ -1257,7 +1284,8 @@ export async function handleUploadPhotos(
   const rejected: { filename: string; reason: string }[] = [];
 
   for (const file of files) {
-    if (!matchesImageMagicBytes(file.buffer, file.mimetype)) {
+    const contentType = normalizeImageMime(file.mimetype);
+    if (!matchesImageMagicBytes(file.buffer, contentType)) {
       rejected.push({
         filename: file.originalname,
         reason: 'Unsupported or invalid image file contents.',
@@ -1269,7 +1297,7 @@ export async function handleUploadPhotos(
     const id = `pho_${crypto.randomBytes(6).toString('hex')}`;
     const s3Key = `users/${user.id}/${categorySlug}/${eventSlug}/${captureDate}-${id}-${safeName}`;
 
-    await putPhotoObject(s3Key, file.buffer, file.mimetype);
+    await putPhotoObject(s3Key, file.buffer, contentType);
 
     const record: PhotoRecord = {
       id,
@@ -1279,12 +1307,19 @@ export async function handleUploadPhotos(
       category,
       captureDate,
       originalFilename: safeName,
-      contentType: file.mimetype,
+      contentType,
       sizeBytes: file.size,
       s3Bucket: awsConfig.s3Bucket,
       s3Key,
       cameraNote,
+      source: 'client',
       uploadedAt: new Date().toISOString(),
+      ...(linkedBooking
+        ? {
+            bookingId: linkedBooking.id,
+            bookingReferenceCode: linkedBooking.referenceCode,
+          }
+        : {}),
     };
 
     await dbCreatePhoto(record);
@@ -1312,9 +1347,14 @@ export async function handleUploadPhotos(
 }
 
 // Lambda: listPhotos
-export async function handleListPhotos(user: PublicUser) {
+export async function handleListPhotos(user: PublicUser, options?: { bookingId?: string }) {
   const ctx = createLambdaContext('capturing-moments-photo-list');
-  const records = await dbListPhotosByUser(user.id);
+  const bookingIdFilter = options?.bookingId ? String(options.bookingId).trim() : '';
+  const allRecords = await dbListPhotosByUser(user.id);
+  const records = (bookingIdFilter
+    ? allRecords.filter((r) => r.bookingId === bookingIdFilter)
+    : allRecords
+  ).sort((a, b) => (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt));
   const photos: PhotoWithSignedUrl[] = await Promise.all(
     records.map(async (record) => {
       const urls = await generateSignedObjectUrls(record.s3Key, record.originalFilename);
@@ -1457,8 +1497,11 @@ export async function handleStudioOverview(photographer: PublicUser) {
     };
   });
 
+  const sortedPhotoRecords = [...photoRecords].sort((a, b) =>
+    (b.deliveredAt || b.uploadedAt).localeCompare(a.deliveredAt || a.uploadedAt)
+  );
   const photos: PhotoWithSignedUrl[] = await Promise.all(
-    photoRecords.map(async (record) => {
+    sortedPhotoRecords.map(async (record) => {
       const urls = await generateSignedObjectUrls(record.s3Key, record.originalFilename);
       return { ...record, ...urls };
     })
@@ -1632,6 +1675,7 @@ export async function handleStudioDeliverPhotos(
     category: string;
     captureDate: string;
     cameraNote?: string;
+    bookingId?: string;
   }
 ) {
   const ctx = createLambdaContext('capturing-moments-studio-deliver');
@@ -1647,11 +1691,30 @@ export async function handleStudioDeliverPhotos(
     return { statusCode: 404, body: { error: 'Target client account was not found.' }, ctx };
   }
 
-  const eventTitle = String(meta.eventTitle || '').trim().slice(0, 100) || 'Studio Delivery';
-  const category = String(meta.category || '').trim().slice(0, 40) || 'Events';
+  let linkedBooking: BookingRecord | null = null;
+  const requestedBookingId = String(meta.bookingId || '').trim();
+  if (requestedBookingId) {
+    linkedBooking = await dbGetBookingById(requestedBookingId);
+    if (!linkedBooking || linkedBooking.userId !== client.id) {
+      return {
+        statusCode: 400,
+        body: { error: 'Selected booking does not belong to the chosen client account.' },
+        ctx,
+      };
+    }
+  }
+
+  const eventTitle =
+    String(meta.eventTitle || '').trim().slice(0, 100) ||
+    linkedBooking?.eventTitle ||
+    'Studio Delivery';
+  const category =
+    String(meta.category || '').trim().slice(0, 40) ||
+    linkedBooking?.serviceCategory ||
+    'Events';
   const captureDate = /^\d{4}-\d{2}-\d{2}$/.test(meta.captureDate || '')
     ? meta.captureDate
-    : new Date().toISOString().slice(0, 10);
+    : linkedBooking?.eventDate || new Date().toISOString().slice(0, 10);
   const cameraNote = String(meta.cameraNote || '').trim().slice(0, 140);
 
   const categorySlug = sanitizePathSegment(category, 'events');
@@ -1660,7 +1723,8 @@ export async function handleStudioDeliverPhotos(
   const rejected: { filename: string; reason: string }[] = [];
 
   for (const file of files) {
-    if (!matchesImageMagicBytes(file.buffer, file.mimetype)) {
+    const contentType = normalizeImageMime(file.mimetype);
+    if (!matchesImageMagicBytes(file.buffer, contentType)) {
       rejected.push({
         filename: file.originalname,
         reason: 'Unsupported or invalid image file contents.',
@@ -1672,8 +1736,9 @@ export async function handleStudioDeliverPhotos(
     const id = `pho_${crypto.randomBytes(6).toString('hex')}`;
     const s3Key = `users/${client.id}/${categorySlug}/${eventSlug}/${captureDate}-${id}-${safeName}`;
 
-    await putPhotoObject(s3Key, file.buffer, file.mimetype);
+    await putPhotoObject(s3Key, file.buffer, contentType);
 
+    const nowIso = new Date().toISOString();
     const record: PhotoRecord = {
       id,
       userId: client.id,
@@ -1682,13 +1747,22 @@ export async function handleStudioDeliverPhotos(
       category,
       captureDate,
       originalFilename: safeName,
-      contentType: file.mimetype,
+      contentType,
       sizeBytes: file.size,
       s3Bucket: awsConfig.s3Bucket,
       s3Key,
       cameraNote,
       deliveredBy: photographer.fullName,
-      uploadedAt: new Date().toISOString(),
+      deliveredById: photographer.id,
+      deliveredAt: nowIso,
+      source: 'photographer',
+      uploadedAt: nowIso,
+      ...(linkedBooking
+        ? {
+            bookingId: linkedBooking.id,
+            bookingReferenceCode: linkedBooking.referenceCode,
+          }
+        : {}),
     };
 
     await dbCreatePhoto(record);

@@ -232,8 +232,10 @@ export const api = {
       token
     ),
 
-  listPhotos: (token: string) =>
-    requestJson<{ photos: PhotoItem[]; lambdaRequestId: string }>('/api/photos', {}, token),
+  listPhotos: (token: string, bookingId?: string) => {
+    const query = bookingId ? `?bookingId=${encodeURIComponent(bookingId)}` : '';
+    return requestJson<{ photos: PhotoItem[]; lambdaRequestId: string }>(`/api/photos${query}`, {}, token);
+  },
 
   uploadPhotos: (token: string, formData: FormData) =>
     requestJson<{

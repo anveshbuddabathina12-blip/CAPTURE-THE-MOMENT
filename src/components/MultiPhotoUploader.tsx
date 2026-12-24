@@ -38,8 +38,8 @@ export function MultiPhotoUploader({
 
   const appendFiles = (incoming: FileList | File[]) => {
     setFeedback(null);
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    const valid = Array.from(incoming).filter((file) => allowed.includes(file.type));
+    const allowed = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/gif'];
+    const valid = Array.from(incoming).filter((file) => allowed.includes(file.type.toLowerCase()));
     if (valid.length < incoming.length) {
       setFeedback({
         kind: 'error',

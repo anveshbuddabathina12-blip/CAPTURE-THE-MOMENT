@@ -3,6 +3,7 @@ import {
   Camera,
   CheckCircle2,
   CreditCard,
+  Download,
   LogOut,
   Search,
   ShieldCheck,
@@ -148,6 +149,7 @@ export function PhotographerDashboardView({
   // Delivery upload state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedBookingId, setSelectedBookingId] = useState('');
   const [eventTitle, setEventTitle] = useState('');
   const [category, setCategory] = useState<string>('Weddings');
   const [captureDate, setCaptureDate] = useState(new Date().toISOString().slice(0, 10));
@@ -166,6 +168,14 @@ export function PhotographerDashboardView({
       setSelectedClientId(clients[0].id);
     }
   }, [clients, selectedClientId]);
+
+  useEffect(() => {
+    if (!selectedBookingId) return;
+    const match = bookings.find((b) => b.id === selectedBookingId);
+    if (!match || match.userId !== selectedClientId) {
+      setSelectedBookingId('');
+    }
+  }, [bookings, selectedBookingId, selectedClientId]);
 
   useEffect(() => {
     const urls = files.map((file) => URL.createObjectURL(file));
@@ -222,16 +232,39 @@ export function PhotographerDashboardView({
     [bookings, selectedClientId]
   );
 
+  const deliveredPhotos = useMemo(
+    () => photos.filter((p) => p.source === 'photographer' || Boolean(p.deliveredBy)),
+    [photos]
+  );
+
+  const clientNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    clients.forEach((c) => map.set(c.id, c.fullName));
+    return map;
+  }, [clients]);
+
   const slides: LightboxSlide[] = photos.map((p) => ({
     id: p.id,
     title: p.title,
-    subtitle: `${p.eventTitle} · ${p.category} · ${formatReadableDate(p.captureDate)}`,
+    subtitle: [
+      p.eventTitle,
+      p.category,
+      formatReadableDate(p.captureDate),
+      p.bookingReferenceCode ? `Booking ${p.bookingReferenceCode}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
     src: p.signedUrl,
     metaLine: [
       formatBytes(p.sizeBytes),
       p.contentType,
-      p.deliveredBy ? `Delivered by ${p.deliveredBy}` : 'Client upload',
-    ].join(' · '),
+      p.deliveredBy
+        ? `Delivered by ${p.deliveredBy}${p.deliveredAt ? ` on ${new Date(p.deliveredAt).toLocaleString()}` : ''}`
+        : 'Client upload',
+      p.cameraNote || '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
     downloadUrl: p.downloadUrl,
     expiresAt: p.expiresAt,
   }));
@@ -312,8 +345,8 @@ export function PhotographerDashboardView({
 
   const appendFiles = (incoming: FileList | File[]) => {
     setStatusError('');
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    const valid = Array.from(incoming).filter((file) => allowed.includes(file.type));
+    const allowed = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/gif'];
+    const valid = Array.from(incoming).filter((file) => allowed.includes(file.type.toLowerCase()));
     if (valid.length < incoming.length) {
       setStatusError('Some files were skipped. Only JPEG, PNG, WebP, and GIF images are supported.');
     }
@@ -349,13 +382,17 @@ export function PhotographerDashboardView({
       formData.append('category', category);
       formData.append('captureDate', captureDate);
       formData.append('cameraNote', cameraNote.trim());
+      if (selectedBookingId) {
+        formData.append('bookingId', selectedBookingId);
+      }
 
       const res = await api.studioDeliverPhotos(token, selectedClientId, formData);
       setFiles([]);
       setCameraNote('');
       await onRefresh();
+      const linkedRef = res.photos[0]?.bookingReferenceCode;
       setStatusMessage(
-        `Delivered ${res.photos.length} photo(s) directly to ${res.client.fullName}'s private gallery.`
+        `Delivered ${res.photos.length} photo(s) to ${res.client.fullName}'s My Photos gallery${linkedRef ? ` (linked to ${linkedRef})` : ''}.`
       );
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Delivery upload failed.');
@@ -789,6 +826,7 @@ export function PhotographerDashboardView({
                           type="button"
                           onClick={() => {
                             setSelectedClientId(b.userId);
+                            setSelectedBookingId(b.id);
                             setEventTitle(b.eventTitle);
                             setCategory(b.serviceCategory);
                             setCaptureDate(b.eventDate);
@@ -1055,192 +1093,305 @@ export function PhotographerDashboardView({
 
           {/* DELIVER PHOTOS TO CLIENT GALLERY */}
           {effectiveTab === 'deliver' && (
-            <form
-              onSubmit={handleDeliver}
-              className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-6 md:p-8 space-y-6"
-            >
-              <div className="space-y-1">
-                <h2 className="text-lg font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
-                  Deliver Edited Photos to Client Gallery
-                </h2>
-                <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                  Files uploaded here appear directly in the selected client&apos;s private gallery for viewing and download.
-                </p>
-              </div>
-
-              {clients.length === 0 ? (
-                <div className="bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg p-6 text-sm text-[#52525B] dark:text-[#A1A1AA]">
-                  No client accounts have registered yet. Once a client signs up through the Client Portal, you can select them here to deliver final galleries.
+            <div className="space-y-8">
+              <form
+                onSubmit={handleDeliver}
+                className="border border-[#E4E4E7] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#1C1C21] rounded-xl p-6 md:p-8 space-y-6"
+              >
+                <div className="space-y-1">
+                  <h2 className="text-lg font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
+                    Deliver Edited Photos to Client Gallery
+                  </h2>
+                  <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                    Link a customer booking so uploaded photos sync straight into that customer&apos;s My Photos gallery with delivery dates and download links.
+                  </p>
                 </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="space-y-1">
-                      <label htmlFor="dlv-client" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Recipient Client
-                      </label>
-                      <select
-                        id="dlv-client"
-                        value={selectedClientId}
-                        onChange={(e) => setSelectedClientId(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
-                      >
-                        {clients.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.fullName} ({c.email})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
 
-                    <div className="space-y-1">
-                      <label htmlFor="dlv-event" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Event / Album Name
-                      </label>
-                      <input
-                        id="dlv-event"
-                        type="text"
-                        list="studio-client-events"
-                        required
-                        value={eventTitle}
-                        onChange={(e) => setEventTitle(e.target.value)}
-                        placeholder="Final Edited Collection"
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
-                      />
-                      <datalist id="studio-client-events">
-                        {clientBookings.map((b) => (
-                          <option key={b.id} value={b.eventTitle} />
-                        ))}
-                      </datalist>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="dlv-category" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Category
-                      </label>
-                      <select
-                        id="dlv-category"
-                        value={category}
-                        onChange={(e) => setCategory(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
-                      >
-                        {SERVICE_CATEGORIES.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="dlv-date" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Session Date
-                      </label>
-                      <input
-                        id="dlv-date"
-                        type="date"
-                        value={captureDate}
-                        onChange={(e) => setCaptureDate(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
-                      />
-                    </div>
+                {clients.length === 0 ? (
+                  <div className="bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg p-6 text-sm text-[#52525B] dark:text-[#A1A1AA]">
+                    No client accounts have registered yet. Once a client signs up through the Client Portal, you can select them here to deliver final galleries.
                   </div>
-
-                  <div className="space-y-1">
-                    <label htmlFor="dlv-note" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Delivery Note / Camera Info <span className="font-normal text-[#71717A] dark:text-[#8B8B96]">(optional)</span>
-                    </label>
-                    <input
-                      id="dlv-note"
-                      type="text"
-                      value={cameraNote}
-                      onChange={(e) => setCameraNote(e.target.value)}
-                      placeholder="Color-graded print masters · 50mm f/1.4"
-                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
-                    />
-                  </div>
-
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragging(true);
-                    }}
-                    onDragLeave={() => setDragging(false)}
-                    onDrop={handleDrop}
-                    className={`border border-dashed rounded-xl p-6 text-center transition-colors ${
-                      dragging
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8]/5'
-                        : 'border-[#D4D4D8] dark:border-[#3F3F46] bg-white dark:bg-[#141417] hover:border-[#71717A] dark:hover:border-[#52525B]'
-                    }`}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={(e) => {
-                        if (e.target.files?.length) {
-                          appendFiles(e.target.files);
-                          e.target.value = '';
-                        }
-                      }}
-                      className="hidden"
-                    />
-                    <UploadCloud className="w-7 h-7 mx-auto text-[#52525B] dark:text-[#A1A1AA] mb-2" aria-hidden="true" />
-                    <p className="text-sm text-[#0D0D0F] dark:text-[#F4F4F5] font-medium">
-                      Drop edited gallery files here, or{' '}
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="text-[#1D4ED8] dark:text-[#60A5FA] underline underline-offset-2 cursor-pointer"
-                      >
-                        browse files
-                      </button>
-                    </p>
-                    <p className="text-xs text-[#71717A] dark:text-[#8B8B96] mt-1">
-                      Up to 10 images per batch · JPEG, PNG, WebP, or GIF · Max 10 MB each
-                    </p>
-                  </div>
-
-                  {files.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-                      {files.map((file, idx) => (
-                        <div
-                          key={`${file.name}-${idx}`}
-                          className="relative bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg overflow-hidden"
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label htmlFor="dlv-client" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                          Recipient Client
+                        </label>
+                        <select
+                          id="dlv-client"
+                          value={selectedClientId}
+                          onChange={(e) => {
+                            setSelectedClientId(e.target.value);
+                            setSelectedBookingId('');
+                          }}
+                          className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
                         >
-                          <img src={previews[idx]} alt={file.name} className="w-full h-24 object-cover" />
+                          {clients.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.fullName} ({c.email})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="dlv-booking" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                          Linked Booking
+                        </label>
+                        <select
+                          id="dlv-booking"
+                          value={selectedBookingId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedBookingId(nextId);
+                            const match = clientBookings.find((b) => b.id === nextId);
+                            if (match) {
+                              setEventTitle(match.eventTitle);
+                              setCategory(match.serviceCategory);
+                              setCaptureDate(match.eventDate);
+                            }
+                          }}
+                          className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                        >
+                          <option value="">None (general album)</option>
+                          {clientBookings.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.referenceCode} · {b.eventTitle} · {formatReadableDate(b.eventDate)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="space-y-1">
+                        <label htmlFor="dlv-event" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                          Event / Album Name
+                        </label>
+                        <input
+                          id="dlv-event"
+                          type="text"
+                          list="studio-client-events"
+                          required
+                          value={eventTitle}
+                          onChange={(e) => setEventTitle(e.target.value)}
+                          placeholder="Final Edited Collection"
+                          className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                        />
+                        <datalist id="studio-client-events">
+                          {clientBookings.map((b) => (
+                            <option key={b.id} value={b.eventTitle} />
+                          ))}
+                        </datalist>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="dlv-category" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                          Category
+                        </label>
+                        <select
+                          id="dlv-category"
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                        >
+                          {SERVICE_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="dlv-date" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                          Session Date
+                        </label>
+                        <input
+                          id="dlv-date"
+                          type="date"
+                          value={captureDate}
+                          onChange={(e) => setCaptureDate(e.target.value)}
+                          className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="dlv-note" className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        Delivery Note / Camera Info <span className="font-normal text-[#71717A] dark:text-[#8B8B96]">(optional)</span>
+                      </label>
+                      <input
+                        id="dlv-note"
+                        type="text"
+                        value={cameraNote}
+                        onChange={(e) => setCameraNote(e.target.value)}
+                        placeholder="Color-graded print masters · 50mm f/1.4"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141417] border border-[#D4D4D8] dark:border-[#3F3F46] rounded-md"
+                      />
+                    </div>
+
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={handleDrop}
+                      className={`border border-dashed rounded-xl p-6 text-center transition-colors ${
+                        dragging
+                          ? 'border-[#1D4ED8] bg-[#1D4ED8]/5'
+                          : 'border-[#D4D4D8] dark:border-[#3F3F46] bg-white dark:bg-[#141417] hover:border-[#71717A] dark:hover:border-[#52525B]'
+                      }`}
+                    >
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={(e) => {
+                          if (e.target.files?.length) {
+                            appendFiles(e.target.files);
+                            e.target.value = '';
+                          }
+                        }}
+                        className="hidden"
+                      />
+                      <UploadCloud className="w-7 h-7 mx-auto text-[#52525B] dark:text-[#A1A1AA] mb-2" aria-hidden="true" />
+                      <p className="text-sm text-[#0D0D0F] dark:text-[#F4F4F5] font-medium">
+                        Drop edited gallery files here, or{' '}
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="text-[#1D4ED8] dark:text-[#60A5FA] underline underline-offset-2 cursor-pointer"
+                        >
+                          browse files
+                        </button>
+                      </p>
+                      <p className="text-xs text-[#71717A] dark:text-[#8B8B96] mt-1">
+                        Up to 10 images per batch · JPEG, PNG, WebP, or GIF · Max 10 MB each
+                      </p>
+                    </div>
+
+                    {files.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                        {files.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${idx}`}
+                            className="relative bg-white dark:bg-[#141417] border border-[#E4E4E7] dark:border-[#27272A] rounded-lg overflow-hidden"
+                          >
+                            <img src={previews[idx]} alt={file.name} className="w-full h-24 object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+                              aria-label={`Remove ${file.name}`}
+                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <div className="px-2 py-1.5 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
+                              <p className="truncate font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">{file.name}</p>
+                              <p className="font-mono tabular-nums">{formatBytes(file.size)}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={delivering || files.length === 0}
+                        className="px-6 py-2.5 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        {delivering
+                          ? 'Delivering Photos...'
+                          : `Deliver ${files.length || ''} Photo${files.length === 1 ? '' : 's'}`}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </form>
+
+              <section className="space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-[#0D0D0F] dark:text-[#F4F4F5]">
+                      Delivered Photos
+                    </h3>
+                    <p className="text-xs text-[#71717A] dark:text-[#8B8B96]">
+                      Synced frames delivered to customer My Photos galleries.
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs text-[#52525B] dark:text-[#A1A1AA] tabular-nums">
+                    {deliveredPhotos.length} delivered
+                  </span>
+                </div>
+
+                {deliveredPhotos.length === 0 ? (
+                  <div className="border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-8 text-center text-sm text-[#52525B] dark:text-[#A1A1AA]">
+                    No studio deliveries yet. Photos uploaded above will appear here immediately after delivery.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {deliveredPhotos.map((p) => {
+                      const fullIdx = photos.findIndex((item) => item.id === p.id);
+                      const clientLabel = clientNameById.get(p.userId) || 'Customer';
+                      const deliveredWhen = p.deliveredAt || p.uploadedAt;
+                      return (
+                        <article
+                          key={p.id}
+                          className="group border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141417] rounded-xl overflow-hidden flex flex-col"
+                        >
                           <button
                             type="button"
-                            onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                            aria-label={`Remove ${file.name}`}
-                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
+                            onClick={() => setLightboxIndex(fullIdx >= 0 ? fullIdx : 0)}
+                            className="aspect-[4/3] w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#1C1C21] cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            <SmartImage
+                              src={p.signedUrl}
+                              alt={p.title}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
                           </button>
-                          <div className="px-2 py-1.5 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
-                            <p className="truncate font-medium text-[#0D0D0F] dark:text-[#F4F4F5]">{file.name}</p>
-                            <p className="font-mono tabular-nums">{formatBytes(file.size)}</p>
+                          <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                            <div className="space-y-1 min-w-0">
+                              <p className="text-sm font-medium text-[#0D0D0F] dark:text-[#F4F4F5] truncate capitalize">
+                                {p.title}
+                              </p>
+                              <p className="text-xs text-[#52525B] dark:text-[#A1A1AA] truncate">
+                                To: {clientLabel}
+                                {p.bookingReferenceCode ? ` · ${p.bookingReferenceCode}` : ''}
+                              </p>
+                              <p className="text-xs text-[#71717A] dark:text-[#8B8B96] truncate">
+                                {p.eventTitle} · {p.category} · {formatReadableDate(p.captureDate)}
+                              </p>
+                              <p className="font-mono text-[11px] text-[#71717A] dark:text-[#8B8B96] truncate">
+                                Delivered {new Date(deliveredWhen).toLocaleString()} · {formatBytes(p.sizeBytes)}
+                              </p>
+                            </div>
+                            <div className="pt-2.5 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between text-xs">
+                              <span className="text-[#1D4ED8] dark:text-[#60A5FA] font-medium truncate">
+                                Synced to My Photos
+                              </span>
+                              <a
+                                href={p.downloadUrl}
+                                download={p.originalFilename}
+                                className="inline-flex items-center gap-1 font-medium text-[#0D0D0F] dark:text-[#F4F4F5] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] shrink-0"
+                              >
+                                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                                Download
+                              </a>
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={delivering || files.length === 0}
-                      className="px-6 py-2.5 text-sm font-medium text-white dark:text-[#0D0D0F] bg-[#0D0D0F] dark:bg-white rounded-md hover:bg-[#1D4ED8] dark:hover:bg-[#3B82F6] dark:hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      {delivering
-                        ? 'Delivering Photos...'
-                        : `Deliver ${files.length || ''} Photo${files.length === 1 ? '' : 's'}`}
-                    </button>
+                        </article>
+                      );
+                    })}
                   </div>
-                </>
-              )}
-            </form>
+                )}
+              </section>
+            </div>
           )}
 
           {/* CLIENT ROSTER */}
@@ -1287,6 +1438,7 @@ export function PhotographerDashboardView({
                               type="button"
                               onClick={() => {
                                 setSelectedClientId(c.id);
+                                setSelectedBookingId('');
                                 setActiveTab('deliver');
                               }}
                               className="text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline whitespace-nowrap cursor-pointer"

@@ -80,6 +80,8 @@ app.use(express.json({ limit: '1mb' }));
 
 const ALLOWED_IMAGE_MIME = new Set([
   'image/jpeg',
+  'image/jpg',
+  'image/pjpeg',
   'image/png',
   'image/webp',
   'image/gif',
@@ -92,9 +94,15 @@ const upload = multer({
     files: 10, // max 10 images per batch
   },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_IMAGE_MIME.has(file.mimetype)) {
+    const rawMime = (file.mimetype || '').toLowerCase();
+    if (!ALLOWED_IMAGE_MIME.has(rawMime)) {
       cb(new Error('Only JPEG, PNG, WebP, and GIF images are supported.'));
       return;
+    }
+    if (rawMime === 'image/jpg' || rawMime === 'image/pjpeg') {
+      file.mimetype = 'image/jpeg';
+    } else {
+      file.mimetype = rawMime;
     }
     cb(null, true);
   },
@@ -533,7 +541,11 @@ app.post('/api/bookings/:id/pay', requireAuth, async (req: AuthenticatedRequest,
 // Photo upload & gallery routes (protected)
 app.get('/api/photos', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
-    const result = await handleListPhotos(req.user!);
+    const bookingId =
+      typeof req.query.bookingId === 'string' && req.query.bookingId.trim()
+        ? req.query.bookingId.trim()
+        : undefined;
+    const result = await handleListPhotos(req.user!, { bookingId });
     res.status(result.statusCode).json(result.body);
   } catch (err) {
     next(err);
@@ -560,6 +572,7 @@ app.post(
         category: String(req.body?.category || ''),
         captureDate: String(req.body?.captureDate || ''),
         cameraNote: String(req.body?.cameraNote || ''),
+        bookingId: String(req.body?.bookingId || '').trim() || undefined,
       });
       res.status(result.statusCode).json(result.body);
     } catch (err) {
@@ -708,6 +721,7 @@ app.post(
           category: String(req.body?.category || ''),
           captureDate: String(req.body?.captureDate || ''),
           cameraNote: String(req.body?.cameraNote || ''),
+          bookingId: String(req.body?.bookingId || '').trim() || undefined,
         }
       );
       res.status(result.statusCode).json(result.body);

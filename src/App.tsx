@@ -107,6 +107,8 @@ export default function App() {
   const [studioLoginHistory, setStudioLoginHistory] = useState<LoginHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [gallerySyncing, setGallerySyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
 
   useEffect(() => {
@@ -203,6 +205,7 @@ export default function App() {
           setBookings(bkgList);
           setPhotos(phoList);
           setLoginHistory(histList);
+          setLastSyncedAt(new Date().toISOString());
         } else {
           const [bkgRes, phoRes, histRes] = await Promise.all([
             api.listBookings(activeToken),
@@ -214,6 +217,7 @@ export default function App() {
           setBookings(bkgRes.bookings);
           setPhotos(phoRes.photos);
           setLoginHistory(histRes.history);
+          setLastSyncedAt(new Date().toISOString());
         }
       } catch {
         // Errors surfaced inline within dashboard actions
@@ -223,6 +227,65 @@ export default function App() {
     },
     [authSource]
   );
+
+  const syncClientGallery = useCallback(
+    async (activeToken: string, source: 'express' | 'firebase' = authSource) => {
+      setGallerySyncing(true);
+      try {
+        if (source === 'firebase' && auth.currentUser) {
+          const uid = auth.currentUser.uid;
+          const [bkgList, phoList] = await Promise.all([
+            listFirestoreClientBookings(uid),
+            listFirestorePhotos(uid).catch(() => []),
+          ]);
+          setBookings(bkgList);
+          setPhotos(phoList);
+        } else {
+          const [bkgRes, phoRes] = await Promise.all([
+            api.listBookings(activeToken),
+            api.listPhotos(activeToken),
+          ]);
+          setBookings(bkgRes.bookings);
+          setPhotos(phoRes.photos);
+        }
+        setLastSyncedAt(new Date().toISOString());
+      } catch {
+        // Keep current gallery items visible on transient refresh errors
+      } finally {
+        setGallerySyncing(false);
+      }
+    },
+    [authSource]
+  );
+
+  useEffect(() => {
+    if (route !== 'dashboard' || user?.role !== 'client' || !token) return;
+    if (authSource !== 'express') return;
+
+    if (dashboardTab === 'gallery' || dashboardTab === 'overview') {
+      void syncClientGallery(token, 'express');
+    }
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncClientGallery(token, 'express');
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncClientGallery(token, 'express');
+      }
+    }, 15000);
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [route, user?.role, token, authSource, dashboardTab, syncClientGallery]);
 
   const loadStudioWorkspace = useCallback(
     async (
@@ -413,6 +476,7 @@ export default function App() {
     setStudio(null);
     setLoginHistory([]);
     setStudioLoginHistory([]);
+    setLastSyncedAt(null);
     setConfirmedBooking(null);
     setRoute('home');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -620,6 +684,9 @@ export default function App() {
                 : undefined
             }
             onPayBooking={handleOpenPayment}
+            onRefreshGallery={() => void syncClientGallery(token, authSource)}
+            gallerySyncing={gallerySyncing}
+            lastSyncedAt={lastSyncedAt}
           />
         )}
 

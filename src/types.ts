@@ -196,6 +196,8 @@ export interface BookingRecord {
 export interface PhotoItem {
   id: string;
   userId: string;
+  bookingId?: string;
+  bookingReferenceCode?: string;
   title: string;
   eventTitle: string;
   category: string;
@@ -207,6 +209,9 @@ export interface PhotoItem {
   s3Key: string;
   cameraNote: string;
   deliveredBy?: string;
+  deliveredById?: string;
+  deliveredAt?: string;
+  source?: 'client' | 'photographer';
   uploadedAt: string;
   signedUrl: string;
   downloadUrl: string;
